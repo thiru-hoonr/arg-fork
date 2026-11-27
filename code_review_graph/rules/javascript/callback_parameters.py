@@ -167,7 +167,7 @@ def _move_edges(
     parser: CodeParser,
     edges: list[EdgeInfo],
     callbacks: list[_Callback],
-    unresolved_targets: dict[str, str],
+    targets: dict[str, str],
 ) -> list[EdgeInfo]:
     """The file's edges as crg makes them when the callbacks are not Functions."""
     holding_edges = _holding_edges(edges, callbacks)
@@ -179,7 +179,7 @@ def _move_edges(
     for index, edge in enumerate(edges):
         if index in holding_edges:
             continue
-        edge = unresolved(edge, unresolved_targets, RULE_NAME)
+        edge = unresolved(edge, targets, RULE_NAME)
         source = _source_callback(edge, by_name[edge.source])
         moved.extend(given_to_owner(parser, edge, source.owner, RULE_NAME) if source else [edge])
     return moved

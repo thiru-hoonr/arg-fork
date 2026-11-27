@@ -14,23 +14,23 @@ again, and a test owner gets its TESTED_BY edge. Every edge the rule changes car
 
 ## Results
 
-Measured 2026-11-25, this rule alone vs crg 2.4.0. JS/TS Functions, compared with the reference
-parser (`code-graph-rnd/js-ref`).
+Measured 2026-11-27. Each cell is crg 2.4.0 → rule 1 (rule 1), scored with the lab notebooks' code; bundles are counted (SYN-F-582).
 
-| repo | right (before / after) | callback Functions | Functions removed |
-|---|---|---|---|
-| crm-prototype | 206 / 206 | 35 → 0 | 35 |
-| nestjs-realworld-example-app | 49 / 49 | 16 → 0 | 16 |
-| vue-element-admin | 179 / 179 | 78 → 0 | 78 |
-| ghost | 24,607 / 24,607 | 236 → 0 | 236 |
-| twenty | 68,779 / 68,779 | 4 → 0 | 4,032 |
+**Function** — counts JS/TS Function nodes, matched by file, name and line with the reference parser.
 
-- No correct Function is lost and no missed count changes in any repo.
-- Every removed Function is a parameter written `name =>` on its line; no node is added and no other
-  node kind changes.
-- In twenty, 4,028 of the removed Functions are inside committed bundles
-  (`.yarn/releases/*.cjs`, generated seed-project `index.mjs`).
-- Full lists: team workbook, `Function-<repo>` sheets.
+| repo | right | crg missed | crg invented | callback parameters stored as Functions |
+|---|---|---|---|---|
+| crm-prototype | 206 → 206 | 21 → 21 | 35 → 0 | 35 → 0 |
+| nestjs-realworld-example-app | 49 → 49 | 25 → 25 | 39 → 23 | 16 → 0 |
+| vue-element-admin | 179 → 179 | 124 → 124 | 83 → 5 | 78 → 0 |
+| ghost | 24,607 → 24,607 | 8,667 → 8,667 | 1,106 → 870 | 236 → 0 |
+| twenty | 68,779 → 68,779 | 21,738 → 21,738 | 14,870 → 10,838 | 4 → 0 |
+
+- Test, Class, Import, Constant: unchanged from crg 2.4.0.
+  Constant: the score is unchanged, but 1 row changes category (the other kind crg stores them as, or a bundle's count); see `scores-chain.json`.
+- Inside the 7 minified-bundle files this commit changes nodes: twenty Function -4,028. Commit 14 (minified-bundles) removes them.
+- Function right against crg 2.4.0: crm-prototype 206 → 206, nestjs-realworld-example-app 49 → 49, vue-element-admin 179 → 179, ghost 24,607 → 24,607, twenty 68,779 → 68,779.
+- Full numbers: `lab/notes/commit-staging/_proof/scores-chain.json`.
 
 ## Known limits
 
@@ -39,3 +39,4 @@ parser (`code-graph-rnd/js-ref`).
 ## History
 
 - 2026-11-25: added.
+- 2026-11-27: review fix: a parameter renamed (`unresolved_targets` → `targets`); the unchanged-shape tests now switch off this rule only, and the shapes a parent names are their own tests.

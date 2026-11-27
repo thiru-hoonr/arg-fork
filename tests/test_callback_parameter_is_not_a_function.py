@@ -16,6 +16,7 @@ from code_review_graph.graph import GraphStore
 from code_review_graph.incremental import full_build
 from code_review_graph.parser import CodeParser, EdgeInfo, NodeInfo
 from code_review_graph.rules import javascript
+from code_review_graph.rules.javascript.callback_parameters import drop_callback_parameter_functions
 from code_review_graph.tools.query import query_graph
 
 RULE_NAME = "callback-parameters"
@@ -424,14 +425,19 @@ def test_bare_parameter_callback_gives_the_same_graph_as_its_parenthesised_twin(
     assert bare_edges == twin_edges
 
 
-# Shapes the rule must leave exactly as crg makes them.
+def graphs_with_and_without_the_rule(tmp_path, monkeypatch, name, source):
+    """The rows of *source* with every rule on, then with every rule but this one."""
+    with_rule = graph_rows(tmp_path / "with_rule", name, source)
+    monkeypatch.setattr(
+        javascript,
+        "RULES",
+        tuple(rule for rule in javascript.RULES if rule is not drop_callback_parameter_functions),
+    )
+    return with_rule, graph_rows(tmp_path / "without_rule", name, source)
+
+
+# Shapes the rule must leave exactly as crg makes them: callbacks without a bare parameter.
 UNCHANGED_CASES = {
-    # A parent names the arrow, so crg's Function is real.
-    "named_by_its_variable.js": "const load = id => fetchUser(id);\n",
-    "named_like_its_parameter.js": "const id = id => lookup(id);\n",
-    "class_field.ts": "class A {\n  handle = event => go(event);\n}\n",
-    "member_assignment.js": "module.exports.load = id => fetchUser(id);\n",
-    # Not a bare parameter.
     "parenthesised_parameter.js": "function f() {\n  return ids.map((id) => load(id));\n}\n",
     "two_parameters.js": "function f() {\n  return ids.map((id, i) => load(id, i));\n}\n",
     "destructured_parameter.js": "function f() {\n  return xs.map(({ id }) => load(id));\n}\n",
@@ -440,10 +446,26 @@ UNCHANGED_CASES = {
 
 @pytest.mark.parametrize("name", sorted(UNCHANGED_CASES))
 def test_shapes_that_are_not_bare_parameter_callbacks_are_unchanged(tmp_path, monkeypatch, name):
-    source = UNCHANGED_CASES[name]
+    with_rule, without_rule = graphs_with_and_without_the_rule(
+        tmp_path, monkeypatch, name, UNCHANGED_CASES[name]
+    )
 
-    with_rules = graph_rows(tmp_path / "with_rules", name, source)
-    monkeypatch.setattr(javascript, "RULES", ())
-    without_rules = graph_rows(tmp_path / "without_rules", name, source)
+    assert with_rule == without_rule
 
-    assert with_rules == without_rules
+
+# Bare-parameter arrows that a parent names: crg's Function for them is real.
+FALSE_POSITIVE_CASES = {
+    "named_by_its_variable.js": "const load = id => fetchUser(id);\n",
+    "named_like_its_parameter.js": "const id = id => lookup(id);\n",
+    "class_field.ts": "class A {\n  handle = event => go(event);\n}\n",
+    "member_assignment.js": "module.exports.load = id => fetchUser(id);\n",
+}
+
+
+@pytest.mark.parametrize("name", sorted(FALSE_POSITIVE_CASES))
+def test_bare_parameter_arrows_a_parent_names_keep_their_function(tmp_path, monkeypatch, name):
+    with_rule, without_rule = graphs_with_and_without_the_rule(
+        tmp_path, monkeypatch, name, FALSE_POSITIVE_CASES[name]
+    )
+
+    assert with_rule == without_rule
