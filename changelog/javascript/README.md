@@ -8,3 +8,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | # | Rule | Fixes | Added |
 |---|---|---|---|
 | 1 | [callback-parameters](01-callback-parameters.md) | `id => …` stored as a Function | 2026-11-25 |
+| 2 | [arrow-body-names](02-arrow-body-names.md) | `run(() => Name)` stored as a Function `Name` | 2026-11-27 |
