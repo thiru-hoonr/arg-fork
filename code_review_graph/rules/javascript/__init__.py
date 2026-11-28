@@ -8,6 +8,7 @@ from .callback_parameters import drop_callback_parameter_functions
 from .each_tables import store_each_tables_as_the_outer_call
 from .exported_decorated_classes import start_exported_decorated_classes_at_their_decorator
 from .import_equals import add_import_equals_imports
+from .minified_bundles import drop_minified_bundle_contents
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .reexports import add_reexport_imports
@@ -43,4 +44,7 @@ RULES: tuple[Rule, ...] = (
     add_reexport_imports,
     # Adds IMPORTS_FROM edges only, like the re-export rule; no rule before it reads them.
     add_import_equals_imports,
+    # Runs last: the rules before it re-read the source and add nodes and edges, and a bundle
+    # keeps only its File node.
+    drop_minified_bundle_contents,
 )

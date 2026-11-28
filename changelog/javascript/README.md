@@ -19,3 +19,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 10 | [exported-decorated-class-lines](10-exported-decorated-class-lines.md) | `@Dec() export class A` starts at the export line | 2026-11-27 |
 | 11 | [reexport-imports](11-reexport-imports.md) | `export … from 'm'` gives no IMPORTS_FROM edge | 2026-11-27 |
 | 12 | [import-equals-imports](12-import-equals-imports.md) | `import x = require('m')` gives no IMPORTS_FROM edge | 2026-11-27 |
+| 13 | [minified-bundles](13-minified-bundles.md) | committed bundles parsed like source | 2026-11-27 |
