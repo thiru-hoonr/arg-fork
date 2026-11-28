@@ -54,7 +54,13 @@ from .constants import (
     release_os_memory,
 )
 from .errors import GraphStoreError, is_lock_error
-from .inheritance import InheritanceIndex
+from .inheritance import (
+    RUBY_RUNTIME_KEY,
+    RUNTIME_METHODS_RULE,
+    InheritanceIndex,
+    MethodPlace,
+    is_runtime_only,
+)
 from .migrations import (
     LATEST_VERSION,
     TARGET_RESOLUTION_EXPR,
@@ -114,6 +120,34 @@ def _unchanged_since_dump(root: Path, relative: str, hashes: dict[str, str]) -> 
     expected = hashes.get(relative)
     actual = _file_sha256(str(path), stat.st_mtime_ns, stat.st_size)
     return expected is not None and actual == expected
+
+
+def _runtime_method_places(modules: dict[str, dict], root: str) -> dict[MethodPlace, list[str]]:
+    """crg-fork (SYN-F-654): every method place in the dump, with the classes that list it."""
+    listed: dict[MethodPlace, list[str]] = {}
+    for ruby_name, row in modules.items():
+        for method, written in row["methods"].items():
+            file_part, _, line = str(written).rpartition(":")
+            if line.isdigit():
+                place = MethodPlace(f"{root.rstrip('/')}/{file_part}", int(line), method)
+                listed.setdefault(place, []).append(ruby_name)
+    return listed
+
+
+def _runtime_owner(listed_by: list[str], modules: dict[str, dict]) -> Optional[str]:
+    """crg-fork (SYN-F-654): the class or module defining a method, or None when unclear.
+
+    Every class whose objects answer a method lists it; the one defining it is among the
+    ancestors of all the others.
+    """
+    owners = [
+        name for name in listed_by
+        if all(
+            other == name or name in (modules[other].get("ancestors") or [])
+            for other in listed_by
+        )
+    ]
+    return owners[0] if len(owners) == 1 else None
 
 
 # Maximum rows bound into a single executemany() call for batched writes.
@@ -3266,6 +3300,65 @@ class GraphStore:
             for name, row in modules.items()
         }
 
+    def _add_ruby_runtime_methods(self) -> int:
+        """crg-fork (SYN-F-654): add a Function for each dump method the graph has no node for.
+
+        Ruby makes methods the source never spells out: ``class_eval "def #{name}; end"`` writes
+        one per name at a single line, ``define_method("#{route}_path")`` one per loop pass. The
+        dump has each at its ``file:line``, so calls can reach it once it is a node. Returns the
+        number of nodes added.
+        """
+        # parser imports this module, so NodeInfo is read here, not at the top
+        from .parser import NodeInfo as _NodeInfo
+
+        modules = self._ruby_runtime() or {}
+        root = self.get_repo_root()
+        places = _runtime_method_places(modules, root) if root else {}
+        # made again from the dump each time, so none outlives the dump that listed it
+        self._remove_runtime_methods()
+        known = {
+            MethodPlace(row["file_path"], row["line_start"], row["name"])
+            for row in self._conn.execute(
+                "SELECT file_path, line_start, name FROM nodes "
+                "WHERE kind IN ('Function', 'Test') AND language = 'ruby'"
+            )
+        }
+        # file -> its last line: a place past it is not in the file as it is now
+        ruby_files = {
+            row["file_path"]: row["line_end"] for row in self._conn.execute(
+                "SELECT file_path, line_end FROM nodes WHERE kind = 'File' AND language = 'ruby'"
+            )
+        }
+        added = 0
+        for place, listed_by in sorted(places.items()):
+            owner = _runtime_owner(listed_by, modules)
+            in_file = 1 <= place.line <= ruby_files.get(place.file, 0)
+            if place in known or not in_file or owner is None:
+                continue
+            self.upsert_node(_NodeInfo(
+                kind="Function", name=place.name, file_path=place.file,
+                line_start=place.line, line_end=place.line, language="ruby",
+                parent_name=owner.replace("::", "."),
+                extra={RUBY_RUNTIME_KEY: True, "fork_rule": RUNTIME_METHODS_RULE},
+            ))
+            added += 1
+        return added
+
+    def _remove_runtime_methods(self) -> None:
+        """crg-fork (SYN-F-654): delete every Function made from the Ruby runtime dump."""
+        made = [
+            row["qualified_name"]
+            for row in self._conn.execute(
+                "SELECT qualified_name, extra FROM nodes "
+                "WHERE kind = 'Function' AND language = 'ruby'"
+            )
+            if is_runtime_only(row["extra"])
+        ]
+        for qualified in made:
+            self._conn.execute("DELETE FROM nodes WHERE qualified_name = ?", (qualified,))
+        if made:
+            self._invalidate_cache()
+
     def resolve_bare_call_targets(self) -> int:
         """Resolve bare CALLS targets backed by same-file or import evidence.
 
@@ -3281,6 +3374,7 @@ class GraphStore:
         # context. Fill it fresh here so a write that bypassed the store's
         # invalidation (a resolver using the raw connection) is never missed.
         self._drop_bare_endpoint_context()
+        self._add_ruby_runtime_methods()
         return self._resolve_bare_endpoints("CALLS", "target_qualified")
 
     # -- Target-resolution certainty --------------------------------------
@@ -4007,9 +4101,14 @@ class GraphStore:
         # function -> its language, to read what a receiver-less call means
         language_lookup: dict[str, str] = {}
         for row in conn.execute(
-            "SELECT name, qualified_name, file_path, parent_name, kind, language "
+            "SELECT name, qualified_name, file_path, parent_name, kind, language, extra "
             "FROM nodes WHERE kind IN ('Function', 'Test', 'Class')"
         ).fetchall():
+            if is_runtime_only(row["extra"]):
+                # crg-fork (SYN-F-654): a method only the runtime dump knows is reached through
+                # the dump or its class, never by its name alone.
+                parent_lookup[row["qualified_name"]] = row["parent_name"]
+                continue
             node_lookup.setdefault(row["name"], []).append(
                 (row["qualified_name"], row["file_path"]),
             )

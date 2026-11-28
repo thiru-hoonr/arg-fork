@@ -45,6 +45,31 @@ _RUBY_ANCESTOR = "ruby_ancestor"
 _RUBY_INCLUDE = "ruby_include"
 
 
+#: crg-fork (SYN-F-654): ``extra`` key on a Function made from the Ruby runtime dump alone.
+RUBY_RUNTIME_KEY = "ruby_runtime"
+#: crg-fork (SYN-F-654): the ``fork_rule`` name those Functions carry.
+RUNTIME_METHODS_RULE = "runtime-methods"
+
+
+def is_runtime_only(raw_extra: Optional[str]) -> bool:
+    """crg-fork (SYN-F-654): whether a node's stored ``extra`` marks it as made from the dump."""
+    # read for every node of the graph: parse only the rare text that can hold the key
+    if not raw_extra or RUBY_RUNTIME_KEY not in raw_extra:
+        return False
+    return RUBY_RUNTIME_KEY in _load_extra(raw_extra)
+
+
+def _method_nodes(written: dict, at: dict, root: str) -> dict[str, str]:
+    """crg-fork (SYN-F-637): the node at each method's ``file:line`` in the dump, by method name."""
+    found: dict[str, str] = {}
+    for method, place in written.items():
+        file_part, _, line = str(place).rpartition(":")
+        node = line.isdigit() and at.get(MethodPlace(f"{root}/{file_part}", int(line), method))
+        if node:
+            found[method] = node
+    return found
+
+
 class MethodPlace(NamedTuple):
     """crg-fork (SYN-F-637): where a method is defined, and its name: how the Ruby runtime dump
     and the graph's nodes meet."""
@@ -161,9 +186,11 @@ class InheritanceIndex:
         # the last dot.
         self._methods: dict[tuple[str, str], str] = {}
         for row in conn.execute(
-            "SELECT qualified_name, name FROM nodes "
+            "SELECT qualified_name, name, extra FROM nodes "
             "WHERE kind IN ('Function', 'Test') AND parent_name IS NOT NULL"
         ):
+            if is_runtime_only(row["extra"]):
+                continue  # crg-fork (SYN-F-654): reached only through the runtime dump
             owner = row["qualified_name"].rpartition(".")[0]
             if owner in self._classes:
                 self._methods.setdefault((owner, row["name"]), row["qualified_name"])
@@ -420,16 +447,17 @@ class InheritanceIndex:
         None without a dump, or when the dump names no method of the graph, or includers disagree.
         """
         ruby_name = "::".join(_ruby_path(class_name))
-        own = self._runtime_methods.get(ruby_name)
-        if own is not None and method in own:
-            return own[method]
+        own = self._runtime_methods.get(ruby_name, {}).get(method)
         if ruby_name not in self._runtime_modules:
-            return None
-        return self._only([
+            return own
+        # crg-fork (SYN-F-654): in a module, `self` is an object of a class including it, which
+        # may override the module's method; what those classes resolve comes first.
+        through_includers = self._only([
             self._runtime_methods[includer][method]
             for includer in self._runtime_includers.get(ruby_name, ())
-            if method in self._runtime_methods[includer]
+            if includer != ruby_name and method in self._runtime_methods[includer]
         ])
+        return through_includers or own
 
     def _load_ruby_runtime(self, conn: sqlite3.Connection, dump: dict, repo_root: str) -> None:
         """crg-fork (SYN-F-637): read the dump's ``file:line`` method places as method nodes."""
@@ -442,14 +470,7 @@ class InheritanceIndex:
             at[place] = row["qualified_name"]
         root = repo_root.rstrip("/")
         for ruby_name, row in dump.items():  # rows checked by GraphStore._ruby_runtime
-            found: dict[str, str] = {}
-            for method, written in row["methods"].items():
-                file_part, _, line = str(written).rpartition(":")
-                wanted = line.isdigit() and MethodPlace(f"{root}/{file_part}", int(line), method)
-                node = wanted and at.get(wanted)
-                if node:
-                    found[method] = node
-            self._runtime_methods[ruby_name] = found
+            self._runtime_methods[ruby_name] = _method_nodes(row["methods"], at, root)
             if row.get("kind") == "module":
                 self._runtime_modules.add(ruby_name)
             ancestors = row.get("ancestors")
