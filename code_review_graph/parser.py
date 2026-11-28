@@ -15454,6 +15454,7 @@ class CodeParser:
             qualified = self._qualify(var_name, file_path, enclosing_class)
             params = self._get_params(func_node, language, source)
             ret_type = self._get_return_type(func_node, language, source)
+            docstring = self._get_docstring_summary(child, language)
 
             nodes.append(NodeInfo(
                 kind=kind,
@@ -15466,6 +15467,7 @@ class CodeParser:
                 params=params,
                 return_type=ret_type,
                 is_test=is_test,
+                extra={"docstring": docstring} if docstring else {},
             ))
             container = (
                 self._qualify(enclosing_class, file_path, None)
@@ -15572,6 +15574,7 @@ class CodeParser:
         kind = "Test" if is_test else "Function"
         qualified = self._qualify(prop_name, file_path, enclosing_class)
         params = self._get_params(func_node, language, source)
+        docstring = self._get_docstring_summary(child, language)
 
         nodes.append(NodeInfo(
             kind=kind,
@@ -15583,6 +15586,7 @@ class CodeParser:
             parent_name=enclosing_class,
             params=params,
             is_test=is_test,
+            extra={"docstring": docstring} if docstring else {},
         ))
         container = (
             self._qualify(enclosing_class, file_path, None)
@@ -15681,6 +15685,7 @@ class CodeParser:
         qualified = self._qualify(member_name, file_path, enclosing_class)
         params = self._get_params(right, language, source)
         ret_type = self._get_return_type(right, language, source)
+        docstring = self._get_docstring_summary(child, language)
 
         nodes.append(NodeInfo(
             kind=kind,
@@ -15693,6 +15698,7 @@ class CodeParser:
             params=params,
             return_type=ret_type,
             is_test=is_test,
+            extra={"docstring": docstring} if docstring else {},
         ))
         container = (
             self._qualify(enclosing_class, file_path, None)
