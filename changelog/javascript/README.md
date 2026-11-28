@@ -11,3 +11,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 2 | [arrow-body-names](02-arrow-body-names.md) | `run(() => Name)` stored as a Function `Name` | 2026-11-27 |
 | 3 | [object-property-functions](03-object-property-functions.md) | `{ size: (s) => … }` gives no Function | 2026-11-27 |
 | 4 | [use-callback-functions](04-use-callback-functions.md) | `useCallback(fn)` gives no Function | 2026-11-27 |
+| 5 | [private-class-members](05-private-class-members.md) | `#load() {…}` gives no Function | 2026-11-27 |
