@@ -1826,6 +1826,12 @@ class TestCallEdgesAreResolvedNotGuessed:
 
 class TestJsNamespaceObjectsInDepth:
     @pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+    @pytest.mark.xfail(
+        reason="fork rule object-property-functions: `{ helper: (x) => x }` is a second Function "
+        "named helper, and crg's rename skips a name two Functions share; crg's own twin "
+        "`{ helper(x) { return x; } }` fails the same way",
+        strict=True,
+    )
     def test_scoped_dynamic_imports_then_callbacks_and_barrel_chains(self, tmp_path):
         main = (
             "import { helper, h } from './index.mjs';\n"

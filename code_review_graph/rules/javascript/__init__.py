@@ -5,8 +5,12 @@ from __future__ import annotations
 from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
+from .object_properties import add_object_property_functions
 
+# The rules that remove crg's wrong Functions run first, so the rule that adds Functions sees only
+# crg's real ones; `size: state => …` needs that order: it loses `state` before it gains `size`.
 RULES: tuple[Rule, ...] = (
     drop_callback_parameter_functions,
     drop_arrow_body_functions,
+    add_object_property_functions,
 )

@@ -2,8 +2,9 @@
 
 :meth:`CodeParser.parse_bytes` calls :func:`apply` once per file, before the file is stored.
 Rules rely on these crg internals; check each when rebasing the fork onto a new crg release:
-``CodeParser._get_parser``, ``_node_qualified``, and how ``_extract_bytes`` makes TESTED_BY
-edges.
+``CodeParser._get_parser``, ``_node_qualified``, ``_qualify``, ``_get_params``,
+``_get_return_type``, ``_get_docstring_summary``, ``_resolve_call_targets``, ``_repo_root``,
+``parser._is_test_function``, and how ``_extract_bytes`` makes TESTED_BY edges.
 """
 
 from __future__ import annotations
