@@ -8,6 +8,7 @@ from .callback_parameters import drop_callback_parameter_functions
 from .each_tables import store_each_tables_as_the_outer_call
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
+from .runner_named_methods import store_runner_named_methods_as_calls
 from .use_callback import add_use_callback_functions
 
 # The rules that remove crg's wrong Functions run first, so the rule that adds Functions sees only
@@ -16,6 +17,8 @@ RULES: tuple[Rule, ...] = (
     # Gives `it.each(t)('x', fn)` its whole call before the Function rules look for the block
     # around a callback in `fn`: they find that block by the lines it spans.
     store_each_tables_as_the_outer_call,
+    # Turns false Test blocks back into calls before any rule looks for the block around a call.
+    store_runner_named_methods_as_calls,
     drop_callback_parameter_functions,
     drop_arrow_body_functions,
     # Adds the private members crg's twin has before the rules that add Functions inside them look

@@ -5,9 +5,11 @@ Rules rely on these crg internals; check each when rebasing the fork onto a new 
 ``CodeParser._get_parser``, ``_node_qualified``, ``_qualify``, ``_get_params``,
 ``_get_return_type``, ``_get_docstring_summary``, ``_resolve_call_targets``, ``_repo_root``,
 ``_get_test_description`` (a test block's description: its call's first string argument),
-``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``, how ``_extract_bytes`` makes
-TESTED_BY edges, and how crg names a test block (``describe('x', …)`` on line 3 is
-``describe:x@L3``).
+``_get_member_call_receiver_method``, ``_get_js_member_call_name``, ``_resolve_call_target``,
+``_collect_file_scope``, ``_collect_typed_call_targets``, ``_apply_typed_call_targets``,
+``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``,
+``CodeParser._TEST_MODIFIER_SUFFIXES``, how ``_extract_bytes`` makes TESTED_BY edges, and how
+crg names a test block (``describe('x', …)`` on line 3 is ``describe:x@L3``).
 """
 
 from __future__ import annotations
