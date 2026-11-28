@@ -5,6 +5,7 @@ from __future__ import annotations
 from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
+from .each_tables import store_each_tables_as_the_outer_call
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .use_callback import add_use_callback_functions
@@ -12,6 +13,9 @@ from .use_callback import add_use_callback_functions
 # The rules that remove crg's wrong Functions run first, so the rule that adds Functions sees only
 # crg's real ones; `size: state => …` needs that order: it loses `state` before it gains `size`.
 RULES: tuple[Rule, ...] = (
+    # Gives `it.each(t)('x', fn)` its whole call before the Function rules look for the block
+    # around a callback in `fn`: they find that block by the lines it spans.
+    store_each_tables_as_the_outer_call,
     drop_callback_parameter_functions,
     drop_arrow_body_functions,
     # Adds the private members crg's twin has before the rules that add Functions inside them look

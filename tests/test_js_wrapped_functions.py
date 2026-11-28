@@ -834,7 +834,9 @@ def test_probes_in_every_test_runner_body_stay_the_tests(tmp_path):
         for edge in edges
         if edge.kind == "TESTED_BY" and edge.source == "target"
     }
-    assert tested_by == {"beforeEach@L2", "describe:d@L1", "test:t@L8"}
+    # The fork rule each-table-tests makes `it.each(t)('e %s', fn)` its own block, as the
+    # reference does; crg 2.4.0 gave its calls to `describe:d@L1`.
+    assert tested_by == {"beforeEach@L2", "it:e %s@L5", "test:t@L8"}
 
 
 def test_a_helper_in_a_test_file_is_not_a_test_body(tmp_path):
