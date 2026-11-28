@@ -25,11 +25,13 @@ NAME_FIELD_OF_PARENT = {
     "public_field_definition": "name",
     "variable_declarator": "name",
 }
-# crg records a call for each of these, with the callee in the field given; JSX counts as a call.
+# crg records a call for each of these, with the callee in the field given; JSX counts as a call,
+# and so does `new Foo()`, which the fork's new-expression rule gives crg's call edge.
 CALL_SYNTAX = {
     "call_expression": "function",
     "jsx_opening_element": "name",
     "jsx_self_closing_element": "name",
+    "new_expression": "constructor",
 }
 
 

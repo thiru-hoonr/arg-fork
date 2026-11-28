@@ -11,7 +11,8 @@ line and ``type`` keyword from that node), ``_js_import_is_type_only``,
 ``_get_member_call_receiver_method``, ``_get_js_member_call_name``, ``_resolve_call_target``,
 ``_collect_file_scope``, ``_collect_typed_call_targets``, ``_apply_typed_call_targets``,
 ``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``,
-``CodeParser._TEST_MODIFIER_SUFFIXES``, how ``_extract_bytes`` makes TESTED_BY edges, and how
+``CodeParser._TEST_MODIFIER_SUFFIXES``, how ``_extract_bytes`` makes TESTED_BY edges (and that it
+runs no rule, so a twin source is read as crg reads it), and how
 crg names a test block (``describe('x', …)`` on line 3 is ``describe:x@L3``).
 """
 

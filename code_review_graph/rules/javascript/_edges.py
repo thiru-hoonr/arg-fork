@@ -1,12 +1,42 @@
-"""How a rule changes crg's edges the way crg itself would, and tags each edge it changes."""
+"""How a rule changes crg's edges the way crg itself would, and tags each edge it changes.
+
+A rule that fixes a call crg misreads writes a twin (the same file, rewritten so crg reads the
+call) and takes crg's call edges for the twin: :func:`rewritten` and :func:`twin_call_edges`.
+"""
 
 from __future__ import annotations
 
 import dataclasses
-from typing import TYPE_CHECKING, Any
+import logging
+from collections import Counter
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from ...parser import CodeParser, EdgeInfo, NodeInfo
+
+logger = logging.getLogger(__name__)
+
+# The edges crg makes for a call: the call, and its reverse when a test makes it.
+CALL_EDGE_KINDS = frozenset({"CALLS", "TESTED_BY"})
+
+
+class CallEdgeKey(NamedTuple):
+    """What makes two call edges the same edge: all they record, the rule tag aside."""
+
+    kind: str
+    source: str
+    target: str
+    line: int
+    extra: str
+
+
+class Edit(NamedTuple):
+    """Replace the source bytes from *start* to *end* with *text*."""
+
+    start: int
+    end: int
+    text: bytes
 
 
 def changed(edge: EdgeInfo, rule_name: str, **fields: Any) -> EdgeInfo:
@@ -58,3 +88,55 @@ def given_to_owner(
         )
         return [moved, tested_by]
     return [moved]
+
+
+def rewritten(source: bytes, edits: list[Edit]) -> bytes:
+    """*source* with *edits* made; they must not overlap."""
+    for edit in sorted(edits, reverse=True):  # from the end, so earlier offsets stay right
+        source = source[: edit.start] + edit.text + source[edit.end :]
+    return source
+
+
+def twin_call_edges(
+    parser: CodeParser,
+    language: str,
+    nodes: list[NodeInfo],
+    edges: list[EdgeInfo],
+    twin_source: bytes,
+    rule_name: str,
+) -> list[EdgeInfo]:
+    """The call edges crg makes for the twin and not for the file, tagged.
+
+    A twin is the file rewritten so crg reads a call it misses, with every line kept in place, so
+    its edges and the file's can be compared line by line. A twin that does not parse cleanly
+    adds nothing: around a parse error the rewrite can change what the rest of the file parses to.
+    """
+    if parser._get_parser(language).parse(twin_source).root_node.has_error:
+        logger.debug("fork rule %s skipped a twin that does not parse cleanly", rule_name)
+        return []
+    _, twin_edges = parser._extract_bytes(_file_path(nodes), twin_source)
+    already_made = Counter(_call_key(edge) for edge in edges if edge.kind in CALL_EDGE_KINDS)
+    added = []
+    for edge in twin_edges:
+        if edge.kind not in CALL_EDGE_KINDS:
+            continue
+        key = _call_key(edge)
+        if already_made[key] > 0:
+            already_made[key] -= 1
+        else:
+            added.append(changed(edge, rule_name))
+    return added
+
+
+def _file_path(nodes: list[NodeInfo]) -> Path:
+    """The parsed file's path, from crg's File node: a rule is not given the path."""
+    for node in nodes:
+        if node.kind == "File":
+            return Path(node.file_path)
+    raise ValueError(f"no File node among crg's {len(nodes)} nodes: the file's path is unknown")
+
+
+def _call_key(edge: EdgeInfo) -> CallEdgeKey:
+    """The key two call edges share when they are the same edge."""
+    extra = repr(sorted(edge.extra.items()))
+    return CallEdgeKey(edge.kind, edge.source, edge.target, edge.line, extra)

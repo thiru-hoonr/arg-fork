@@ -10,6 +10,7 @@ from .exported_decorated_classes import start_exported_decorated_classes_at_thei
 from .file_constants import add_file_level_constants
 from .import_equals import add_import_equals_imports
 from .minified_bundles import drop_minified_bundle_contents
+from .new_expressions import add_new_expression_calls
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .reexports import add_reexport_imports
@@ -21,6 +22,9 @@ from .use_callback import add_use_callback_functions
 # The rules that remove crg's wrong Functions run first, so the rule that adds Functions sees only
 # crg's real ones; `size: state => …` needs that order: it loses `state` before it gains `size`.
 RULES: tuple[Rule, ...] = (
+    # Adds the call edges crg misses, first: it compares crg's own edges with a twin's, and the
+    # rules after it then move or drop these edges as they do crg's.
+    add_new_expression_calls,
     # Gives `it.each(t)('x', fn)` its whole call before the Function rules look for the block
     # around a callback in `fn`: they find that block by the lines it spans.
     store_each_tables_as_the_outer_call,

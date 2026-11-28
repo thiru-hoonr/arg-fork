@@ -21,3 +21,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 12 | [import-equals-imports](12-import-equals-imports.md) | `import x = require('m')` gives no IMPORTS_FROM edge | 2026-11-27 |
 | 13 | [minified-bundles](13-minified-bundles.md) | committed bundles parsed like source | 2026-11-27 |
 | 14 | [file-level-constants](14-file-level-constants.md) | file-level `const MAX = 10` gives no node | 2026-11-27 |
+| 15 | [new-expression-calls](15-new-expression-calls.md) | `new Foo()` gives no CALLS edge | 2026-11-28 |
