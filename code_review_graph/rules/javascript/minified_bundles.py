@@ -5,7 +5,9 @@ the same bytes committed as ``.yarn/releases/yarn-4.18.1.cjs`` or ``seed-project
 parsed like source: a minifier's one-letter helpers become thousands of Functions, Classes and
 CALLS edges, for example ``function t`` and ``Lr.parse``. This rule makes such a file give the
 ``.min.js`` graph: nothing from inside it. It keeps the File node, because crg stores the file's
-hash on it and an incremental update needs that hash to see whether the file changed.
+hash on it and an incremental update needs that hash to see whether the file changed. The File
+node says why its contents are gone (``extra["skipped_reason"]``), so the run report counts the
+file as skipped, as it counts a ``.min.js``.
 
 The rule runs last in ``RULES``: the other rules read the source again and add Functions and edges
 (``{ key: function () {…} }`` gains a Function), and a bundle must lose those as well.
@@ -29,6 +31,9 @@ if TYPE_CHECKING:
     from ...parser import CodeParser, EdgeInfo, NodeInfo
 
 RULE_NAME = "minified-bundles"
+# Set on the File node the rule keeps, as ``extra["skipped_reason"]``: the run report counts the
+# file as skipped for this reason, as it counts a ``.min.js`` skipped by an ignore pattern.
+SKIPPED_REASON = "minified_bundle"
 
 # On the five measured repositories (48,109 JavaScript and TypeScript files) a line of source
 # starts at most 12 functions (a UMD preamble); a line of a minified bundle starts at least 600.
@@ -53,7 +58,9 @@ def drop_minified_bundle_contents(
     if _most_functions_on_one_line(root) < _FUNCTIONS_ON_ONE_LINE:
         return nodes, edges
     file_nodes = [
-        dataclasses.replace(node, extra={**node.extra, "fork_rule": RULE_NAME})
+        dataclasses.replace(
+            node, extra={**node.extra, "fork_rule": RULE_NAME, "skipped_reason": SKIPPED_REASON}
+        )
         for node in nodes
         if node.kind == "File"
     ]

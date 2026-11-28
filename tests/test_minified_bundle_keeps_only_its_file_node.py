@@ -22,6 +22,8 @@ from code_review_graph.rules import javascript
 from code_review_graph.rules.javascript.minified_bundles import drop_minified_bundle_contents
 
 RULE_NAME = "minified-bundles"
+# The reason the run report gives for a file whose contents a rule left out of the graph.
+SKIPPED_REASON = "minified_bundle"
 FUNCTIONS_THAT_MAKE_A_BUNDLE = 100
 
 
@@ -194,3 +196,21 @@ def test_the_file_node_of_ordinary_source_is_not_tagged(tmp_path):
     nodes, _ = parse(tmp_path, "store.js", "function save() { return 1; }\n")
 
     assert all("fork_rule" not in node.extra for node in nodes)
+
+
+# --- skipped reason: the run report counts a bundle as skipped, like a .min.js -------------------
+
+
+def test_the_file_node_of_a_bundle_says_why_its_contents_were_skipped(tmp_path):
+    nodes, _ = parse(tmp_path, "vendor.js", bundle())
+
+    assert [(node.kind, node.extra.get("skipped_reason")) for node in nodes] == [
+        ("File", SKIPPED_REASON)
+    ]
+
+
+@pytest.mark.parametrize("name", sorted(UNCHANGED_CASES))
+def test_the_file_node_of_a_file_that_is_not_a_bundle_gives_no_skipped_reason(tmp_path, name):
+    nodes, _ = parse(tmp_path, name, UNCHANGED_CASES[name])
+
+    assert all("skipped_reason" not in node.extra for node in nodes)

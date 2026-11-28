@@ -4,6 +4,8 @@
 
 **What the rule does:** keeps only the File node of a file where one line starts at least 100 functions in the syntax tree (the File keeps the hash incremental updates need). It runs last in `RULES`, so it also drops what the rules before it add.
 
+The File node it keeps carries `extra["skipped_reason"] = "minified_bundle"`, so the run report (`fork/run-report`) counts the file as skipped with that reason, as it counts a `.min.js` skipped by an ignore pattern (team decision #8, 2026-11-27).
+
 **Code:** `code_review_graph/rules/javascript/minified_bundles.py`
 **Tests:** `tests/test_minified_bundle_keeps_only_its_file_node.py`
 
@@ -76,3 +78,4 @@ Categories that moved:
 ## History
 
 - 2026-11-27: added.
+- 2026-11-28: the File node it keeps says why its contents are gone (`skipped_reason`); the graph is otherwise unchanged. Whole-file check on ghost (7,653 files) and twenty (40,242): no file differs except by the tag, and exactly the 7 known bundles get it (ghost 2, twenty 5).
