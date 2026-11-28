@@ -152,6 +152,41 @@ TWIN_CASES = {
         "function Name() {\n  return g();\n}\n"
         "function f() {\n  return run((x = k()) => (Name));\n}\n",
     ),
+    # An assignment names its arrow only when the left side is a member at the top of a file;
+    # elsewhere crg names the arrow after its body, and its twin gets no Function.
+    "assignment_to_a_member_in_a_function.js": (
+        "function f(query) {\n  query.clone = () => query;\n}\n",
+        "function f(query) {\n  query.clone = () => (query);\n}\n",
+    ),
+    "async_assignment_to_a_member_in_a_function.js": (
+        "function f(digest) {\n  digest.getClient = async () => baseFetch;\n}\n",
+        "function f(digest) {\n  digest.getClient = async () => (baseFetch);\n}\n",
+    ),
+    "assignment_to_a_member_in_a_test_block.test.js": (
+        "it('x', () => {\n  query.clone = () => query;\n  query.clone();\n});\n",
+        "it('x', () => {\n  query.clone = () => (query);\n  query.clone();\n});\n",
+    ),
+    "assignment_to_a_variable.js": (
+        "runAgent = () => DEFAULT_RESULT;\n",
+        "runAgent = () => (DEFAULT_RESULT);\n",
+    ),
+    "assignment_to_a_variable_in_a_function.js": (
+        "function f() {\n  runAgent = () => DEFAULT_RESULT;\n}\n",
+        "function f() {\n  runAgent = () => (DEFAULT_RESULT);\n}\n",
+    ),
+    "assignment_to_a_variable_named_like_its_body.js": (
+        "b = () => b;\n",
+        "b = () => (b);\n",
+    ),
+    # The phantom took the name, so crg gave the real Constant a suffix; the twin has none.
+    "assignment_returning_a_constant.js": (
+        "const RESULT = 1;\nfunction f(agent) {\n  agent.run = () => RESULT;\n}\n",
+        "const RESULT = 1;\nfunction f(agent) {\n  agent.run = () => (RESULT);\n}\n",
+    ),
+    "assignment_with_a_call_in_a_default_parameter.js": (
+        "function f(query) {\n  query.clone = (x = g()) => query;\n}\n",
+        "function f(query) {\n  query.clone = (x = g()) => (query);\n}\n",
+    ),
 }
 
 
@@ -203,6 +238,8 @@ FALSE_POSITIVE_CASES = {
     "typed_variable.ts": "const a: Fn = (x) => x;\n",
     "class_field.ts": "class A {\n  a = () => b;\n}\n",
     "assignment.js": "module.exports.a = () => b;\n",
+    "assignment_to_a_member_returning_its_object.js": "query.clone = () => query;\n",
+    "assignment_to_a_member_named_like_its_body.js": "query.query = () => query;\n",
 }
 
 
@@ -231,3 +268,18 @@ def test_edges_the_rule_changes_name_the_rule(tmp_path):
         if e.extra.get("fork_rule") == RULE_NAME
     }
     assert changed == {("CALLS", "f", "g"), ("CALLS", "h", "Name")}
+
+
+def test_edges_the_rule_changes_in_an_assignment_name_the_rule(tmp_path):
+    _, edges = parse(tmp_path, "f.js", """\
+        function f(query) {
+          query.clone = (x = g()) => query;
+        }
+    """)
+
+    changed = {
+        (e.kind, Path(e.source.rsplit("::", 1)[-1]).name, e.target.rsplit("::", 1)[-1])
+        for e in edges
+        if e.extra.get("fork_rule") == RULE_NAME
+    }
+    assert changed == {("CALLS", "f", "g")}

@@ -1,6 +1,6 @@
 # arrow-body-names
 
-**What crg does wrong:** crg names an unnamed arrow after its first identifier child. With the parameters in parentheses that child is the body, so `run(() => Name)` gives a Function `Name` and `(x) => x` a Function `x`. Written `() => (Name)`, the same arrow gives no Function.
+**What crg does wrong:** crg names an unnamed arrow after its first identifier child. With the parameters in parentheses that child is the body, so `run(() => Name)` gives a Function `Name` and `(x) => x` a Function `x`. An assignment does the same inside a function or to a plain name: `query.clone = () => query` gives a Function `query`. Written `() => (Name)`, the same arrow gives no Function.
 
 **What the rule does:** removes the fake Function and gives its calls to the enclosing function or file, as crg does for the twin. Every edge it changes carries `extra["fork_rule"] = "arrow-body-names"`.
 
@@ -27,11 +27,28 @@ Measured 2026-11-27. Each cell is rule 1 → commit 03 (rules 1–2), scored wit
 - Function right against crg 2.4.0: crm-prototype 206 → 206, nestjs-realworld-example-app 49 → 49, vue-element-admin 179 → 178, ghost 24,607 → 24,588, twenty 68,779 → 68,770.
 - Full numbers: `lab/notes/commit-staging/_proof/scores-chain.json`.
 
+## Results of the assignment fix
+
+Measured 2026-11-28 with all 14 rules, before → after the fix, Function nodes, scored with the lab notebooks' code (the scorer the tables above use).
+
+| repo | right | crg missed | crg invented | arrow-body names in assignments |
+|---|---|---|---|---|
+| crm-prototype | 227 → 227 | 0 → 0 | 0 → 0 | 0 → 0 |
+| nestjs-realworld-example-app | 51 → 51 | 23 → 23 | 23 → 23 | 0 → 0 |
+| vue-element-admin | 286 → 286 | 17 → 17 | 5 → 5 | 0 → 0 |
+| ghost | 31,686 → 31,686 | 1,588 → 1,588 | 251 → 248 | 3 → 0 |
+| twenty | 59,266 → 59,266 | 31,251 → 31,251 | 1,211 → 1,200 | 11 → 0 |
+
+- Removed: ghost `accepted`, `query` ×2; twenty `generator` ×4, `queryRunner` ×2, `rect`, `runner`, `HOVERED_BLOCK_RECT`, `DEFAULT_AGENT_RESULT`, `baseFetch` — 13 of the 14 in test files. Only their CONTAINS edges go; they had no calls.
+- Two real Constants in twenty get back the plain name the phantom took: `DEFAULT_AGENT_RESULT`, `HOVERED_BLOCK_RECT` (were `…:S<hash>`).
+- At the top of a file `a.b = () => name` was already right (`a.b`); the rule leaves it.
+- Whole-file twin check: 14 files with 24 such arrows in the five repos, 0 differ from their parenthesised twin.
+
 ## Known limits
 
-- `a.b = () => name` keeps its Function (SYN-F-581): the notebook lists it apart.
 - On its own the rule loses a few right Functions: `{ id: () => id }` was right by luck, the Function named after the body matching the key (vue 1, ghost 19, twenty 9 → missed as object-property functions). Rule 3 stores them properly.
 
 ## History
 
 - 2026-11-27: added.
+- 2026-11-28: also assignments inside a function or to a plain name (`q.clone = () => q`), formerly SYN-F-581.

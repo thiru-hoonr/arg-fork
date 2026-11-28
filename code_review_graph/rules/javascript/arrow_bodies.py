@@ -2,8 +2,9 @@
 
 crg names an unnamed arrow after its first identifier child. With the parameters in parentheses
 that child is the body, so ``run(() => Name)`` gives a Function ``Name`` and ``(x) => x`` a
-Function ``x``. Written ``() => (Name)``, the same arrow gives no Function. This rule makes the
-bare body give that same graph.
+Function ``x``. An assignment does the same inside a function or to a plain name:
+``query.clone = () => query`` gives a Function ``query``. Written ``() => (Name)``, the same arrow
+gives no Function. This rule makes the bare body give that same graph.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from tree_sitter import Query, QueryCursor
 
 from ._edges import given_to_owner, spans, unresolved, unresolved_targets
-from ._syntax import NAME_FIELD_OF_PARENT, Lines, by_lines, enclosing_scopes, lines, owner, text
+from ._syntax import Lines, by_lines, enclosing_scopes, lines, owner, text
 
 if TYPE_CHECKING:
     from tree_sitter import Language, Node
@@ -31,6 +32,11 @@ _ARROW_BODY_QUERY = """
   parameters: (formal_parameters) @parameters
   body: (identifier) @body) @arrow
 """
+# Parents whose name crg always gives the arrow: `const f = () => x` is a real Function `f`. An
+# assignment is not one: crg names `a.b = () => x` after `a.b` only at the top of a file, and
+# names the arrow after its body inside a function or when the left side is a plain name; in
+# both cases its twin `() => (x)` gets no Function.
+_PARENTS_THAT_NAME_THE_ARROW = frozenset({"variable_declarator", "public_field_definition"})
 # A cheap test on the bytes: most files have no `=> name` ending an expression, so they skip the
 # second parse. A comment right after the name hides it from this.
 _MAYBE_ARROW_BODY = re.compile(rb"=>\s*[\w$]+\s*(?:[,;)\]}]|$)", re.MULTILINE)
@@ -87,7 +93,7 @@ def _bare_body_arrows(
     arrows: defaultdict[_ArrowKey, list[Node]] = defaultdict(list)
     for _, captures in QueryCursor(_arrow_body_query(ts_parser.language)).matches(root):
         arrow = captures["arrow"][0]
-        if arrow.parent.type in NAME_FIELD_OF_PARENT:
+        if arrow.parent.type in _PARENTS_THAT_NAME_THE_ARROW:
             continue
         key = _ArrowKey(text(captures["body"][0]), lines(arrow), text(captures["parameters"][0]))
         arrows[key].append(arrow)
