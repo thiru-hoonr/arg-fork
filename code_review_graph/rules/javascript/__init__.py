@@ -9,6 +9,7 @@ from .each_tables import store_each_tables_as_the_outer_call
 from .exported_decorated_classes import start_exported_decorated_classes_at_their_decorator
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
+from .reexports import add_reexport_imports
 from .runner_named_methods import store_runner_named_methods_as_calls
 from .runner_property_modifiers import name_modified_runner_properties_after_the_property
 from .test_named_functions import store_test_named_functions_as_functions
@@ -37,4 +38,6 @@ RULES: tuple[Rule, ...] = (
     store_test_named_functions_as_functions,
     # Moves Classes only; the Function rules neither read nor change Class lines.
     start_exported_decorated_classes_at_their_decorator,
+    # Adds IMPORTS_FROM edges only; no rule before it reads or changes them.
+    add_reexport_imports,
 )
