@@ -95,6 +95,8 @@ _COLLISION_ENDPOINT_KEY = "collision_endpoint"
 _COLLISION_AMBIGUOUS_TIER = "AMBIGUOUS"
 _COLLISION_AMBIGUOUS_SCORE = 0.4
 _COLLISION_CALL_KINDS = ("CALLS", "REFERENCES")
+# Edges whose line is the first line of their target, so that line picks between same-name targets.
+_LINE_OF_TARGET_KINDS = ("CONTAINS", "DOCUMENTS")
 _COLLISION_CANDIDATE_LIMIT = 20
 _AMBIGUITY_KEYS = (
     "ambiguous_targets", "ambiguous_target_count", "ambiguous_targets_truncated",
@@ -2050,7 +2052,7 @@ class GraphStore:
         target_candidates = collisions.get(target, [])
         if len(target_candidates) == 1:
             target = target_candidates[0][2]
-        elif edge.kind == "CONTAINS" and target_candidates:
+        elif edge.kind in _LINE_OF_TARGET_KINDS and target_candidates:
             starting_targets = [
                 qualified
                 for line_start, _, qualified in target_candidates

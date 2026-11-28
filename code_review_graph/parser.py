@@ -23359,12 +23359,14 @@ class CodeParser:
             ))
             documented = _documented_code_node(run, source, code)
             if documented is not None:
+                # The store tells same-name targets apart by the edge's line, as it does for
+                # CONTAINS, so the edge carries the documented node's first line.
                 comment_edges.append(EdgeInfo(
                     kind="DOCUMENTS",
                     source=comment_qualified,
                     target=self._node_qualified(documented),
                     file_path=file_path,
-                    line=comment.line_start,
+                    line=documented.line_start,
                 ))
         return comment_nodes, comment_edges
 
