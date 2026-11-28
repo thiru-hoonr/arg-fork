@@ -214,6 +214,8 @@ class InheritanceIndex:
         self._runtime_methods: dict[str, dict[str, str]] = {}
         self._runtime_includers: dict[str, list[str]] = {}
         self._runtime_modules: set[str] = set()
+        # crg-fork (SYN-F-654): Ruby name -> {class method: method node}, from the same dump.
+        self._runtime_class_methods: dict[str, dict[str, str]] = {}
         if ruby_runtime and repo_root:
             self._load_ruby_runtime(conn, ruby_runtime, repo_root)
 
@@ -459,6 +461,21 @@ class InheritanceIndex:
         ])
         return through_includers or own
 
+    def ruby_runtime_class_method(self, class_name: str, method: str) -> Optional[str]:
+        """crg-fork (SYN-F-654): the method ``self.class.<method>`` runs in *class_name*'s
+        instance methods, as the booted app's Ruby resolved it; in a module, the one method the
+        classes including it resolve. None without a dump, or when none or several answer.
+        """
+        ruby_name = "::".join(_ruby_path(class_name))
+        if ruby_name not in self._runtime_modules:
+            return self._runtime_class_methods.get(ruby_name, {}).get(method)
+        return self._only([
+            self._runtime_class_methods[includer][method]
+            for includer in self._runtime_includers.get(ruby_name, ())
+            if includer != ruby_name and includer not in self._runtime_modules
+            and method in self._runtime_class_methods.get(includer, {})
+        ])
+
     def _load_ruby_runtime(self, conn: sqlite3.Connection, dump: dict, repo_root: str) -> None:
         """crg-fork (SYN-F-637): read the dump's ``file:line`` method places as method nodes."""
         at: dict[MethodPlace, str] = {}
@@ -471,6 +488,7 @@ class InheritanceIndex:
         root = repo_root.rstrip("/")
         for ruby_name, row in dump.items():  # rows checked by GraphStore._ruby_runtime
             self._runtime_methods[ruby_name] = _method_nodes(row["methods"], at, root)
+            self._runtime_class_methods[ruby_name] = _method_nodes(row["class_methods"], at, root)
             if row.get("kind") == "module":
                 self._runtime_modules.add(ruby_name)
             ancestors = row.get("ancestors")

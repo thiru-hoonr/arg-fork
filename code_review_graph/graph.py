@@ -74,6 +74,9 @@ logger = logging.getLogger(__name__)
 
 #: crg-fork (SYN-F-637): the optional dump of a booted Ruby app, in ``<repo>/.code-review-graph/``.
 _RUBY_RUNTIME_FILE = "ruby-runtime.json"
+#: crg-fork (SYN-F-654): the dump's two method maps: what a class's objects answer, and what the
+#: class itself answers.
+_METHOD_KEYS = ("methods", "class_methods")
 
 
 @functools.lru_cache(maxsize=4)
@@ -82,7 +85,8 @@ def _read_ruby_runtime(
 ) -> Optional[tuple[dict[str, str], dict[str, dict]]]:
     """crg-fork (SYN-F-637): (file hashes, modules) of the dump at *path*, read once per version.
 
-    *mtime_ns* and *size* only key the cache. Each module keeps ``methods`` as a dict.
+    *mtime_ns* and *size* only key the cache. Each module keeps ``methods`` and ``class_methods``
+    as dicts.
     """
     try:
         loaded = json.loads(Path(path).read_text())
@@ -95,7 +99,10 @@ def _read_ruby_runtime(
         logger.warning("ignoring Ruby runtime dump %s: no 'files' and 'modules' objects", path)
         return None
     modules = {
-        name: {**row, "methods": row["methods"] if isinstance(row.get("methods"), dict) else {}}
+        name: {
+            **row,
+            **{key: row[key] if isinstance(row.get(key), dict) else {} for key in _METHOD_KEYS},
+        }
         for name, row in loaded["modules"].items() if isinstance(row, dict)
     }
     return loaded["files"], modules
@@ -3125,6 +3132,14 @@ class GraphStore:
         """
         receiver = edge_extra.get("receiver")
         owner: Optional[str]
+        if receiver == "self.class" and caller_language == "ruby":
+            # crg-fork (SYN-F-654): a method of the object's class itself, known only from the
+            # booted app's dump; without its answer the usual evidence applies, as before.
+            found = (
+                inheritance.ruby_runtime_class_method(caller_class, bare_name)
+                if caller_class else None
+            )
+            return ([found], None) if found else None
         if edge_extra.get("receiver_resolution") == "typed_receiver_unresolved":
             receiver_type = edge_extra.get("receiver_type")
             owner = (
@@ -3293,9 +3308,12 @@ class GraphStore:
             return None
         hashes, modules = dump
         return {
-            name: {**row, "methods": {
-                method: place for method, place in row["methods"].items()
-                if _unchanged_since_dump(Path(root), str(place).rpartition(":")[0], hashes)
+            name: {**row, **{
+                key: {
+                    method: place for method, place in row[key].items()
+                    if _unchanged_since_dump(Path(root), str(place).rpartition(":")[0], hashes)
+                }
+                for key in _METHOD_KEYS
             }}
             for name, row in modules.items()
         }

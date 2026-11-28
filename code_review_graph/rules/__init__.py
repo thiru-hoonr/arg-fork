@@ -10,7 +10,8 @@ Functions), ``CodeParser._repo_root`` and ``parser._is_test_function`` (whether 
 ``CodeParser._collect_ruby_test_receivers`` (the class crg reads for each Ruby call's receiver),
 the ``receiver: self`` key, which crg's post-build pass looks up in the caller's class and its
 parents (``GraphStore._class_backed_candidates``), the ``receiver: super`` key, which it looks up
-in the parents only, and the ``unresolved_targets`` key in an
+in the parents only, the ``receiver: self.class`` key, which it looks up among the class
+methods of the Ruby runtime dump, and the ``unresolved_targets`` key in an
 edge's ``extra``, which crg's post-build pass leaves alone.
 """
 

@@ -32,3 +32,4 @@ the twin.
 | 11 | [module-includers](11-module-includers.md) | a call in a Ruby module to a method only the classes including it declare stays unlinked | 2026-11-27 |
 | 12 | [runtime-dump](12-runtime-dump.md) | modules a Ruby app includes at run time (`on_load`, `devise :…`) are invisible to crg; an optional dump of the booted app gives Ruby's own answer | 2026-11-27 |
 | 13 | [runtime-methods](13-runtime-methods.md) | a method Ruby makes from a string or a loop has no node, so no call reaches it, though the runtime dump knows where it is | 2026-11-27 |
+| 14 | [class-of-self](14-class-of-self.md) | a call on `self.class` is stored with no receiver, so a class method of the model is never reached | 2026-11-27 |

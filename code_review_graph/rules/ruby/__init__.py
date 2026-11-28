@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .._rule import Rule
 from .bare_name_calls import store_bare_names_as_calls
+from .class_of_self_receivers import mark_calls_on_class_of_self
 from .class_parents import add_class_parents
 from .class_receiver_calls import unlink_class_receiver_calls_from_instance_methods
 from .constant_receivers import stamp_constant_receivers
@@ -34,6 +35,7 @@ RULES: tuple[Rule, ...] = (
     add_class_parents,
     unlink_class_receiver_calls_from_instance_methods,
     mark_calls_on_self,
+    mark_calls_on_class_of_self,
     # Last: its calls already carry their receiver (`super`), which no rule above should read.
     add_super_calls,
 )
