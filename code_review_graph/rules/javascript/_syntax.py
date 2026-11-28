@@ -33,6 +33,9 @@ CALL_SYNTAX = {
     "jsx_self_closing_element": "name",
     "new_expression": "constructor",
 }
+# tree-sitter reads `await q<T>(1)` as `(await q)<T>(1)`: these prefix operators can end up in the
+# callee of a call with type arguments, ahead of the name the fork's type-argument rule records.
+PREFIX_OPERATORS = frozenset({"await_expression", "unary_expression"})
 
 
 class Lines(NamedTuple):
@@ -106,6 +109,8 @@ def call_site(call: Node) -> CallSite | None:
     callee = call.child_by_field_name(callee_field) if callee_field else None
     if callee is None:
         return None
+    while callee.type in PREFIX_OPERATORS:
+        callee = callee.children[-1]
     return CallSite(lines(call).first, text(callee.child_by_field_name("property") or callee))
 
 

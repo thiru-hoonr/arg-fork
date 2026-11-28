@@ -17,14 +17,16 @@ from .reexports import add_reexport_imports
 from .runner_named_methods import store_runner_named_methods_as_calls
 from .runner_property_modifiers import name_modified_runner_properties_after_the_property
 from .test_named_functions import store_test_named_functions_as_functions
+from .type_argument_calls import add_misparsed_type_argument_calls
 from .use_callback import add_use_callback_functions
 
 # The rules that remove crg's wrong Functions run first, so the rule that adds Functions sees only
 # crg's real ones; `size: state => …` needs that order: it loses `state` before it gains `size`.
 RULES: tuple[Rule, ...] = (
-    # Adds the call edges crg misses, first: it compares crg's own edges with a twin's, and the
-    # rules after it then move or drop these edges as they do crg's.
+    # Add the call edges crg misses, first: they compare crg's own edges with a twin's, and the
+    # rules after them then move or drop these edges as they do crg's.
     add_new_expression_calls,
+    add_misparsed_type_argument_calls,
     # Gives `it.each(t)('x', fn)` its whole call before the Function rules look for the block
     # around a callback in `fn`: they find that block by the lines it spans.
     store_each_tables_as_the_outer_call,
