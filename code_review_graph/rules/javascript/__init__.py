@@ -10,6 +10,7 @@ from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .runner_named_methods import store_runner_named_methods_as_calls
 from .runner_property_modifiers import name_modified_runner_properties_after_the_property
+from .test_named_functions import store_test_named_functions_as_functions
 from .use_callback import add_use_callback_functions
 
 # The rules that remove crg's wrong Functions run first, so the rule that adds Functions sees only
@@ -31,4 +32,6 @@ RULES: tuple[Rule, ...] = (
     # Adds Functions like add_object_property_functions; runs after it so it takes the calls that
     # rule leaves with the component.
     add_use_callback_functions,
+    # After the rules that add Functions: crg's name test makes `{ TestLoad: () => … }` a Test too.
+    store_test_named_functions_as_functions,
 )

@@ -15,3 +15,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 6 | [each-table-tests](06-each-table-tests.md) | `it.each(t)('x', fn)` stored as the inner call | 2026-11-27 |
 | 7 | [runner-named-methods](07-runner-named-methods.md) | `/a/.test(s)` stored as a Test block | 2026-11-27 |
 | 8 | [modified-runner-properties](08-modified-runner-properties.md) | `test.describe.skip('x', fn)` named `test:x` | 2026-11-27 |
+| 9 | [test-named-functions](09-test-named-functions.md) | `const TestEmail = () => …` stored as a Test outside test files | 2026-11-27 |
