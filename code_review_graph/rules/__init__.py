@@ -6,10 +6,11 @@ Rules rely on these crg internals; check each when rebasing the fork onto a new 
 ``_get_return_type``, ``_get_docstring_summary``, ``_resolve_call_targets``, ``_repo_root``,
 ``_get_test_description`` (a test block's description: its call's first string argument),
 ``_extract_imports`` (reads the module from a string child of the node it is given, and the
-line and ``type`` keyword from that node), ``_tsconfig_resolver.keeps_empty_imports``,
-``_is_test_path``, ``_get_member_call_receiver_method``, ``_get_js_member_call_name``,
-``_resolve_call_target``, ``_collect_file_scope``, ``_collect_typed_call_targets``,
-``_apply_typed_call_targets``, ``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``,
+line and ``type`` keyword from that node), ``_js_import_is_type_only``,
+``_tsconfig_resolver.keeps_empty_imports``, ``_is_test_path``,
+``_get_member_call_receiver_method``, ``_get_js_member_call_name``, ``_resolve_call_target``,
+``_collect_file_scope``, ``_collect_typed_call_targets``, ``_apply_typed_call_targets``,
+``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``,
 ``CodeParser._TEST_MODIFIER_SUFFIXES``, how ``_extract_bytes`` makes TESTED_BY edges, and how
 crg names a test block (``describe('x', …)`` on line 3 is ``describe:x@L3``).
 """

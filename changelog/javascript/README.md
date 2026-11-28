@@ -18,3 +18,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 9 | [test-named-functions](09-test-named-functions.md) | `const TestEmail = () => …` stored as a Test outside test files | 2026-11-27 |
 | 10 | [exported-decorated-class-lines](10-exported-decorated-class-lines.md) | `@Dec() export class A` starts at the export line | 2026-11-27 |
 | 11 | [reexport-imports](11-reexport-imports.md) | `export … from 'm'` gives no IMPORTS_FROM edge | 2026-11-27 |
+| 12 | [import-equals-imports](12-import-equals-imports.md) | `import x = require('m')` gives no IMPORTS_FROM edge | 2026-11-27 |

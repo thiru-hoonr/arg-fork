@@ -7,6 +7,7 @@ from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
 from .each_tables import store_each_tables_as_the_outer_call
 from .exported_decorated_classes import start_exported_decorated_classes_at_their_decorator
+from .import_equals import add_import_equals_imports
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .reexports import add_reexport_imports
@@ -40,4 +41,6 @@ RULES: tuple[Rule, ...] = (
     start_exported_decorated_classes_at_their_decorator,
     # Adds IMPORTS_FROM edges only; no rule before it reads or changes them.
     add_reexport_imports,
+    # Adds IMPORTS_FROM edges only, like the re-export rule; no rule before it reads them.
+    add_import_equals_imports,
 )
