@@ -6,6 +6,7 @@ from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
 from .each_tables import store_each_tables_as_the_outer_call
+from .exported_decorated_classes import start_exported_decorated_classes_at_their_decorator
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .runner_named_methods import store_runner_named_methods_as_calls
@@ -34,4 +35,6 @@ RULES: tuple[Rule, ...] = (
     add_use_callback_functions,
     # After the rules that add Functions: crg's name test makes `{ TestLoad: () => … }` a Test too.
     store_test_named_functions_as_functions,
+    # Moves Classes only; the Function rules neither read nor change Class lines.
+    start_exported_decorated_classes_at_their_decorator,
 )

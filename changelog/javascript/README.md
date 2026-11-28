@@ -16,3 +16,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 7 | [runner-named-methods](07-runner-named-methods.md) | `/a/.test(s)` stored as a Test block | 2026-11-27 |
 | 8 | [modified-runner-properties](08-modified-runner-properties.md) | `test.describe.skip('x', fn)` named `test:x` | 2026-11-27 |
 | 9 | [test-named-functions](09-test-named-functions.md) | `const TestEmail = () => …` stored as a Test outside test files | 2026-11-27 |
+| 10 | [exported-decorated-class-lines](10-exported-decorated-class-lines.md) | `@Dec() export class A` starts at the export line | 2026-11-27 |
