@@ -376,6 +376,14 @@ def test_end_of_line_comment_documents_nothing(tmp_path):
     assert _documented(nodes, edges) == set()
 
 
+def test_first_comment_after_a_byte_order_mark_documents_the_code_below_it(tmp_path):
+    path = tmp_path / "leads.js"
+    path.write_bytes(b"\xef\xbb\xbf// Loads a lead.\nconst load = () => {};\n")
+    nodes, edges = CodeParser(tmp_path).parse_file(path)
+
+    assert _documented(nodes, edges) == {(1, "load")}
+
+
 def test_comment_inside_a_function_records_its_enclosing_function(tmp_path):
     nodes, _ = _parse(tmp_path, "leads.js", """
         const load = () => {

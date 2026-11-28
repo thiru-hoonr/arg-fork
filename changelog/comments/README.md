@@ -26,3 +26,4 @@ fastapi-realworld-example-app and saleor.
 | 9 | [whole-declaration](09-whole-declaration.md) | comments linked to a callback inside a decorator | 2026-11-26 |
 | 10 | [comments-among-class-decorators](10-comments-among-class-decorators.md) | comments between a class's decorators linked to nothing | 2026-11-26 |
 | 11 | [python-comments](11-python-comments.md) | Python comments and docstrings dropped | 2026-11-30 |
+| 11 | [byte-order-mark](11-byte-order-mark.md) | first comment of a file with a byte order mark linked to nothing | 2026-11-26 |

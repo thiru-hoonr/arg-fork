@@ -3783,6 +3783,8 @@ def _ansible_is_play_item(item: object) -> bool:
 # ---------------------------------------------------------------------------
 
 _JS_COMMENT_LANGUAGES = frozenset({"javascript", "typescript", "tsx"})
+# An editor may start a UTF-8 file with these bytes; they are not code before a comment.
+_UTF8_BYTE_ORDER_MARK = b"\xef\xbb\xbf"
 _COMMENT = frozenset({"comment"})
 # Syntax that sits between a comment and the code it documents.
 _NOT_CODE = frozenset({"comment", "decorator"})
@@ -3820,7 +3822,8 @@ def _comments_in_order(root: Any) -> Iterator[Any]:
 def _starts_own_line(source: bytes, node: Any) -> bool:
     """Return whether only whitespace sits before the node on its line."""
     line_start = source.rfind(b"\n", 0, node.start_byte) + 1
-    return not source[line_start:node.start_byte].strip()
+    before = source[line_start:node.start_byte].removeprefix(_UTF8_BYTE_ORDER_MARK)
+    return not before.strip()
 
 
 def _is_line_comment(source: bytes, node: Any) -> bool:
