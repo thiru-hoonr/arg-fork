@@ -7,7 +7,11 @@ Rules rely on these crg internals; check each when rebasing the fork onto a new 
 ``_get_test_description`` (a test block's description: its call's first string argument),
 ``_extract_imports`` (reads the module from a string child of the node it is given, and the
 line and ``type`` keyword from that node), ``_js_import_is_type_only``,
-``_tsconfig_resolver.keeps_empty_imports``, ``_is_test_path``,
+``_tsconfig_resolver.keeps_empty_imports``, ``_tsconfig_resolver._parse_tsconfig`` (a config's
+options after ``extends``, with the ``_base_url_dir`` and ``_paths_dir`` anchors),
+``_tsconfig_resolver._strip_jsonc_comments``, ``_tsconfig_resolver._match_and_probe``,
+``tsconfig_resolver._TSCONFIG_NAMES`` (which config the resolver picks in a directory),
+``_is_test_path``,
 ``_get_member_call_receiver_method``, ``_get_js_member_call_name``, ``_resolve_call_target``,
 ``_collect_file_scope``, ``_collect_typed_call_targets``, ``_apply_typed_call_targets``,
 ``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``,

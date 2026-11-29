@@ -125,6 +125,11 @@ TWIN_CASES = {
         "const t = require('./types.js');\n",
         "const t = require('./types.d.ts');\n",
     ),
+    # A test's call has a reverse TESTED_BY edge whose source is the called function.
+    "test_call.test.ts": (
+        "import { helpers } from '../helpers';\nit('x', () => {\n  helpers();\n});\n",
+        "import { helpers } from '../helpers.d.ts';\nit('x', () => {\n  helpers();\n});\n",
+    ),
     "two_imports.ts": (
         "import type { Card } from './types.js';\nimport { doc } from '@/gen/doc';\n",
         "import type { Card } from './types.d.ts';\nimport { doc } from '@/gen/doc.d.ts';\n",

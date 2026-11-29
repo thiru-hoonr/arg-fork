@@ -2,23 +2,34 @@
 
 A rule that fixes a call crg misreads writes a twin (the same file, rewritten so crg reads the
 call) and takes crg's call edges for the twin: :func:`rewritten` and :func:`twin_call_edges`.
+A rule that fixes an import crg cannot resolve writes the twin with that import's specifier
+replaced by one crg resolves, and takes crg's targets for the twin: :func:`retarget_imports`.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import logging
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from tree_sitter import Query, QueryCursor
+
 if TYPE_CHECKING:
+    from tree_sitter import Language, Node
+
     from ...parser import CodeParser, EdgeInfo, NodeInfo
+    from .._rule import Rule
 
 logger = logging.getLogger(__name__)
 
 # The edges crg makes for a call: the call, and its reverse when a test makes it.
 CALL_EDGE_KINDS = frozenset({"CALLS", "TESTED_BY"})
+
+# The text of every string in the file: an import's specifier is one of them.
+_STRING_QUERY = "(string (string_fragment) @text)"
 
 
 class CallEdgeKey(NamedTuple):
@@ -143,6 +154,42 @@ def twin_edges(
     return edges
 
 
+def retarget_imports(
+    parser: CodeParser,
+    language: str,
+    source: bytes,
+    nodes: list[NodeInfo],
+    edges: list[EdgeInfo],
+    retargets: dict[str, str],
+    rule: Rule,
+    rule_name: str,
+) -> list[EdgeInfo]:
+    """*edges* as the twin gets them, the twin being the file with each specifier that is a key of
+    *retargets* written as its value; *edges* unchanged when the twin does not parse cleanly.
+
+    The twin is read as the file was: by crg, then by the fork rules that run before *rule*, so
+    each of its edges stands where the file's does. An edge the twin gives other ends or another
+    extra (the import, every use of a name it brings in, a test's TESTED_BY back from that name)
+    is replaced by the twin's.
+    """
+    edits = [
+        Edit(text.start_byte, text.end_byte, retargets[text.text.decode()].encode())
+        for text in _strings(parser, language, source)
+        if text.text.decode() in retargets
+    ]
+    twin = _twin_through_earlier_rules(parser, language, nodes, rewritten(source, edits), rule)
+    if twin is None:
+        return edges
+    # Matched by what an edge records, not by position or tag: in the twin a fork rule may make
+    # an edge crg made in the file, and give the edges another order.
+    # The file's own edge is kept where the twin has it, so its provenance stays as it was.
+    file_edges = {_untagged_key(edge): edge for edge in edges}
+    return [
+        file_edges.get(_untagged_key(twin_edge)) or changed(twin_edge, rule_name)
+        for twin_edge in twin
+    ]
+
+
 def file_path(nodes: list[NodeInfo]) -> Path:
     """The parsed file's path, from crg's File node: a rule is not given the path."""
     for node in nodes:
@@ -155,3 +202,37 @@ def _call_key(edge: EdgeInfo) -> CallEdgeKey:
     """The key two call edges share when they are the same edge."""
     extra = repr(sorted(edge.extra.items()))
     return CallEdgeKey(edge.kind, edge.source, edge.target, edge.line, extra)
+
+
+def _twin_through_earlier_rules(
+    parser: CodeParser, language: str, nodes: list[NodeInfo], twin_source: bytes, rule: Rule
+) -> list[EdgeInfo] | None:
+    """The twin's edges after crg and the fork rules before *rule*; None if it does not parse
+    cleanly."""
+    if parser._get_parser(language).parse(twin_source).root_node.has_error:
+        return None
+    from . import RULES  # the package imports this module, so its rules are read when called
+
+    twin_nodes, twin = parser._extract_bytes(file_path(nodes), twin_source)
+    for earlier in RULES[: RULES.index(rule)]:
+        twin_nodes, twin = earlier(parser, language, twin_source, twin_nodes, twin)
+    return twin
+
+
+def _untagged_key(edge: EdgeInfo) -> CallEdgeKey:
+    """What *edge* records, without the tag of the fork rule that made it."""
+    extra = repr(sorted((k, v) for k, v in edge.extra.items() if k != "fork_rule"))
+    return CallEdgeKey(edge.kind, edge.source, edge.target, edge.line, extra)
+
+
+def _strings(parser: CodeParser, language: str, source: bytes) -> list[Node]:
+    """The text inside every quoted string in the file."""
+    ts_parser = parser._get_parser(language)
+    root = ts_parser.parse(source).root_node
+    return QueryCursor(_string_query(ts_parser.language)).captures(root).get("text", [])
+
+
+@functools.lru_cache(maxsize=None)
+def _string_query(grammar: Language) -> Query:
+    """The compiled query for *grammar*; compiling is slow, so it is done once per grammar."""
+    return Query(grammar, _STRING_QUERY)
