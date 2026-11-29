@@ -12,6 +12,7 @@ from .file_constants import add_file_level_constants
 from .global_receivers import leave_global_builtin_calls_unbound
 from .import_equals import add_import_equals_imports
 from .minified_bundles import drop_minified_bundle_contents
+from .new_expression_receivers import type_new_expression_receivers
 from .new_expressions import add_new_expression_calls
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
@@ -62,6 +63,9 @@ RULES: tuple[Rule, ...] = (
     resolve_referenced_tsconfig_aliases,
     # Resolves IMPORTS_FROM edges to declaration files, after every rule that adds them.
     resolve_declaration_file_imports,
+    # Binds calls on a variable made with `new` as the typed twin does; after every rule that adds
+    # or moves CALLS edges or resolves imports, so the twin, read through them, binds as the file.
+    type_new_expression_receivers,
     # Marks calls on a global built-in unbound, after every rule that adds or moves CALLS edges.
     leave_global_builtin_calls_unbound,
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle

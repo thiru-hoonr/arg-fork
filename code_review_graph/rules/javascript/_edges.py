@@ -177,7 +177,7 @@ def retarget_imports(
         for text in _strings(parser, language, source)
         if text.text.decode() in retargets
     ]
-    twin = _twin_through_earlier_rules(parser, language, nodes, rewritten(source, edits), rule)
+    twin = twin_through_earlier_rules(parser, language, nodes, rewritten(source, edits), rule)
     if twin is None:
         return edges
     # Matched by what an edge records, not by position or tag: in the twin a fork rule may make
@@ -204,7 +204,7 @@ def _call_key(edge: EdgeInfo) -> CallEdgeKey:
     return CallEdgeKey(edge.kind, edge.source, edge.target, edge.line, extra)
 
 
-def _twin_through_earlier_rules(
+def twin_through_earlier_rules(
     parser: CodeParser, language: str, nodes: list[NodeInfo], twin_source: bytes, rule: Rule
 ) -> list[EdgeInfo] | None:
     """The twin's edges after crg and the fork rules before *rule*; None if it does not parse
