@@ -44,9 +44,9 @@ The scorer matches crg's call to the compiler's by line and **name**, and this r
 - JavaScript has no types: `const u = new Users(); u.add()` binds `new Users()`, but `u.add()` stays as crg made it, in the twin too.
 - A local written as a shorthand property (`{ Users }`), or a file that already uses the export's name, is left alone.
 - A module that only passes on another module's export (`module.exports = require('./x')`, or `const N = require('./x'); module.exports = N;`) is left alone.
-- The scorer matches calls by name; until it matches by the written name, renamed calls show as 'no call in reference' in `calls-targets-*.ipynb`.
 - Speed: 2,000 ghost files parse in 50.22 s → 53.67 s (+1.73 ms/file, best of 3).
 
 ## History
 
 - 2026-11-30: added.
+- 2026-11-30: the scorer now pairs a renamed call by position and reports the written name (SYN-F-678). Rescored with it, rules 1–23 → 1–24 give the same changes as the table (ghost 284 missed → right, 3 wrong → right; crm-prototype 1 missed → right); the baseline is higher because 310 calls rules 1–23 already bound to a differently named target now pair too (ghost right 98,841 → 99,128).
