@@ -190,6 +190,35 @@ def retarget_imports(
     ]
 
 
+class TwinCallKey(NamedTuple):
+    """A call edge by what a twin that only adds types leaves alone: kind, the end it does not
+    bind, line, receiver and method; crg keys the calls it binds through a type the same way."""
+
+    kind: str
+    unbound_end: str
+    line: int
+    receiver: str
+    method: str
+
+
+def receiver(edge: EdgeInfo) -> str | None:
+    """The receiver crg records for a member call, if the edge is one."""
+    value = edge.extra.get("receiver")
+    return value if isinstance(value, str) else None
+
+
+def with_twin_call_bindings(
+    edges: list[EdgeInfo], twin: list[EdgeInfo], rule_name: str
+) -> list[EdgeInfo]:
+    """*edges*, each call the twin binds to a node taking the twin's binding and extra, tagged.
+
+    For a twin that writes a type the file leaves out: the type gives the twin REFERENCES edges
+    the file does not have, so only call edges are taken, and only where the twin binds.
+    """
+    bindings = _twin_bindings(twin)
+    return [_bound(edge, bindings, rule_name) for edge in edges]
+
+
 def file_path(nodes: list[NodeInfo]) -> Path:
     """The parsed file's path, from crg's File node: a rule is not given the path."""
     for node in nodes:
@@ -236,3 +265,56 @@ def _strings(parser: CodeParser, language: str, source: bytes) -> list[Node]:
 def _string_query(grammar: Language) -> Query:
     """The compiled query for *grammar*; compiling is slow, so it is done once per grammar."""
     return Query(grammar, _STRING_QUERY)
+
+
+def _twin_bindings(twin: list[EdgeInfo]) -> dict[TwinCallKey, EdgeInfo]:
+    """The twin's bound call edges, by key."""
+    # Every bound edge, not only those the type reaches: elsewhere the twin binds as the file
+    # did, so taking its binding there changes nothing. crg binds a typed call by its line,
+    # receiver and method, so edges with one key are bound one way.
+    return {
+        key: edge for edge in twin
+        if (key := _twin_call_key(edge)) is not None and _is_bound(edge)
+    }
+
+
+def _twin_call_key(edge: EdgeInfo) -> TwinCallKey | None:
+    """*edge*'s key: a CALLS edge by its caller, a TESTED_BY edge by its test."""
+    # Not `member_call`: crg leaves it out of a call whose receiver and method are on two lines.
+    called_on = receiver(edge)
+    if called_on is None:
+        return None
+    if edge.kind == "CALLS":
+        return TwinCallKey(edge.kind, edge.source, edge.line, called_on, _method(edge.target))
+    if edge.kind == "TESTED_BY":
+        return TwinCallKey(edge.kind, edge.target, edge.line, called_on, _method(edge.source))
+    return None
+
+
+def _method(called: str) -> str:
+    """The method's name in a called end, bound (`file::Class.method`) or not (`method`)."""
+    return called.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
+
+
+def _is_bound(edge: EdgeInfo) -> bool:
+    """Whether crg bound the called end to a node: a twin is used only where it binds."""
+    called = edge.target if edge.kind == "CALLS" else edge.source
+    return "::" in called
+
+
+def _bound(
+    edge: EdgeInfo, bindings: dict[TwinCallKey, EdgeInfo], rule_name: str
+) -> EdgeInfo:
+    """*edge* as the twin binds it, tagged; *edge* itself where the twin does not bind it."""
+    key = _twin_call_key(edge)
+    twin = bindings.get(key) if key is not None else None
+    if twin is None or _same_call(edge, twin):
+        return edge
+    with_extra = dataclasses.replace(edge, extra=dict(twin.extra))
+    return changed(with_extra, rule_name, source=twin.source, target=twin.target)
+
+
+def _same_call(edge: EdgeInfo, twin: EdgeInfo) -> bool:
+    """Whether the twin records *edge* as the file does."""
+    # The twin is read through the same earlier rules, so an earlier rule's tag is on both.
+    return (edge.source, edge.target, edge.extra) == (twin.source, twin.target, twin.extra)

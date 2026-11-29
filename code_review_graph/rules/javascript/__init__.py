@@ -11,6 +11,7 @@ from .exported_decorated_classes import start_exported_decorated_classes_at_thei
 from .file_constants import add_file_level_constants
 from .global_receivers import leave_global_builtin_calls_unbound
 from .import_equals import add_import_equals_imports
+from .inherited_fields import type_inherited_fields
 from .minified_bundles import drop_minified_bundle_contents
 from .new_expression_receivers import type_new_expression_receivers
 from .new_expressions import add_new_expression_calls
@@ -66,6 +67,9 @@ RULES: tuple[Rule, ...] = (
     # Binds calls on a variable made with `new` as the typed twin does; after every rule that adds
     # or moves CALLS edges or resolves imports, so the twin, read through them, binds as the file.
     type_new_expression_receivers,
+    # Binds calls on a field a parent class types, as the twin that declares it does; like the
+    # rule before it, after every rule that adds or moves CALLS edges or resolves imports.
+    type_inherited_fields,
     # Marks calls on a global built-in unbound, after every rule that adds or moves CALLS edges.
     leave_global_builtin_calls_unbound,
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle

@@ -18,13 +18,18 @@ edges to the type, which the file does not have. JavaScript has no annotations, 
 
 from __future__ import annotations
 
-import dataclasses
 import functools
 from typing import TYPE_CHECKING, NamedTuple
 
 from tree_sitter import Query, QueryCursor
 
-from ._edges import Edit, changed, rewritten, twin_through_earlier_rules
+from ._edges import (
+    Edit,
+    receiver,
+    rewritten,
+    twin_through_earlier_rules,
+    with_twin_call_bindings,
+)
 
 if TYPE_CHECKING:
     from tree_sitter import Language, Node
@@ -57,17 +62,6 @@ class TypedVariable(NamedTuple):
     type_text: str
 
 
-class CallKey(NamedTuple):
-    """A call edge by what the twin leaves alone: kind, the end it does not bind, line, receiver
-    and method; crg keys the calls it binds through a type the same way."""
-
-    kind: str
-    unbound_end: str
-    line: int
-    receiver: str
-    method: str
-
-
 def type_new_expression_receivers(
     parser: CodeParser,
     language: str,
@@ -80,15 +74,14 @@ def type_new_expression_receivers(
         return nodes, edges
     variables = _typed_variables(parser, language, source)
     names = {variable.name for variable in variables}
-    if not any(_receiver(edge) in names for edge in edges):
+    if not any(receiver(edge) in names for edge in edges):
         return nodes, edges
     twin = twin_through_earlier_rules(
         parser, language, nodes, _twin_source(source, variables), type_new_expression_receivers
     )
     if twin is None:
         return nodes, edges
-    bindings = _twin_bindings(twin)
-    return nodes, [_bound(edge, bindings) for edge in edges]
+    return nodes, with_twin_call_bindings(edges, twin, RULE_NAME)
 
 
 def _typed_variables(parser: CodeParser, language: str, source: bytes) -> list[TypedVariable]:
@@ -127,70 +120,9 @@ def _text(node: Node) -> str:
     return node.text.decode() if node.text else ""
 
 
-def _receiver(edge: EdgeInfo) -> str | None:
-    """The receiver crg records for a member call, if the edge is one."""
-    receiver = edge.extra.get("receiver")
-    return receiver if isinstance(receiver, str) else None
-
-
 def _twin_source(source: bytes, variables: list[TypedVariable]) -> bytes:
     """*source* with each variable's type written after its name, on the same line."""
     return rewritten(source, [
         Edit(variable.name_end, variable.name_end, f": {variable.type_text}".encode())
         for variable in variables
     ])
-
-
-def _twin_bindings(twin: list[EdgeInfo]) -> dict[CallKey, EdgeInfo]:
-    """The twin's bound call edges, by key."""
-    # Every bound edge, not only those on the variables: elsewhere the twin binds as the file did,
-    # so taking its binding there changes nothing. crg binds a typed call by its line, receiver
-    # and method, so edges with one key are bound one way.
-    return {
-        key: edge for edge in twin
-        if (key := _key(edge)) is not None and _is_bound(edge)
-    }
-
-
-def _key(edge: EdgeInfo) -> CallKey | None:
-    """*edge*'s key: a CALLS edge by its caller, a TESTED_BY edge by its test."""
-    # Not `member_call`: crg leaves it out of a call whose receiver and method are on two lines.
-    receiver = _receiver(edge)
-    if receiver is None:
-        return None
-    if edge.kind == "CALLS":
-        return CallKey(edge.kind, edge.source, edge.line, receiver, _method(edge.target))
-    if edge.kind == "TESTED_BY":
-        return CallKey(edge.kind, edge.target, edge.line, receiver, _method(edge.source))
-    return None
-
-
-def _method(called: str) -> str:
-    """The method's name in a called end, bound (`file::Class.method`) or not (`method`)."""
-    return called.rsplit("::", 1)[-1].rsplit(".", 1)[-1]
-
-
-def _is_bound(edge: EdgeInfo) -> bool:
-    """Whether crg bound the called end to a node: the twin is used only where it binds."""
-    called = edge.target if edge.kind == "CALLS" else edge.source
-    return "::" in called
-
-
-def _bound(edge: EdgeInfo, bindings: dict[CallKey, EdgeInfo]) -> EdgeInfo:
-    """*edge* as the twin binds it, tagged; *edge* itself where the twin does not bind it."""
-    key = _key(edge)
-    twin = bindings.get(key) if key is not None else None
-    if twin is None or _same_call(edge, twin):
-        return edge
-    return changed(_with_twin_extra(edge, twin), RULE_NAME, source=twin.source, target=twin.target)
-
-
-def _same_call(edge: EdgeInfo, twin: EdgeInfo) -> bool:
-    """Whether the twin records *edge* as the file does."""
-    # The twin is read through the same earlier rules, so an earlier rule's tag is on both.
-    return (edge.source, edge.target, edge.extra) == (twin.source, twin.target, twin.extra)
-
-
-def _with_twin_extra(edge: EdgeInfo, twin: EdgeInfo) -> EdgeInfo:
-    """*edge* with the twin's extra: what crg records once it binds a call through its type."""
-    return dataclasses.replace(edge, extra=dict(twin.extra))
