@@ -29,3 +29,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 20 | [global-builtin-receivers](20-global-builtin-receivers.md) | `Date.now()` bound to a repo function named `now` | 2026-11-29 |
 | 21 | [new-expression-receiver-types](21-new-expression-receiver-types.md) | `const x = new X(); x.m()` bound by name alone, AMBIGUOUS or unbound | 2026-11-29 |
 | 22 | [inherited-field-types](22-inherited-field-types.md) | `this.logger.log()` on a field a parent class types, bound by name alone or not at all | 2026-11-29 |
+| 23 | [reexported-imports](23-reexported-imports.md) | a name a barrel imports and exports again (`import { X } …; export { X };`) binds to nothing | 2026-11-29 |

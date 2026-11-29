@@ -26,12 +26,20 @@ from __future__ import annotations
 
 import functools
 import logging
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from tree_sitter import Query, QueryCursor
 
-from ._edges import Edit, file_path, rewritten, twin_through_earlier_rules, with_twin_call_bindings
+from ._edges import (
+    Edit,
+    file_path,
+    relative_module,
+    rewritten,
+    twin_through_earlier_rules,
+    with_twin_call_bindings,
+)
+from ._syntax import import_specifiers, local_name, named_import, walk
 
 if TYPE_CHECKING:
     from tree_sitter import Language, Node
@@ -115,17 +123,7 @@ def type_inherited_fields(
 def _subclasses(root: Node) -> list[Node]:
     """Every class in the file that extends another; none in JavaScript, whose grammar writes
     `extends` without the clause TypeScript's has (and whose twin could not declare a type)."""
-    return [node for node in _walk(root) if node.type in _CLASS_TYPES and _parent_name(node)]
-
-
-def _walk(node: Node) -> list[Node]:
-    """*node* and every node under it."""
-    found, stack = [], [node]
-    while stack:
-        current = stack.pop()
-        found.append(current)
-        stack.extend(current.children)
-    return found
+    return [node for node in walk(root) if node.type in _CLASS_TYPES and _parent_name(node)]
 
 
 def _parent_name(class_node: Node) -> str | None:
@@ -220,7 +218,7 @@ def _ancestor_field_type(
 
 def _type_names(written: Node) -> tuple[str, ...]:
     """The type names a written type uses (`CommandLogger | null` uses `CommandLogger`)."""
-    return tuple(_text(node) for node in _walk(written) if node.type == "type_identifier")
+    return tuple(_text(node) for node in walk(written) if node.type == "type_identifier")
 
 
 def _class_named(
@@ -230,7 +228,7 @@ def _class_named(
     declared = _top_level_class(file.root, name)
     if declared is not None:
         return file, declared
-    imported = _named_import(file.root, name)
+    imported = named_import(file.root, name)
     if imported is None:
         return None
     original, module = imported
@@ -248,41 +246,6 @@ def _top_level_class(root: Node, name: str) -> Node | None:
         if declared.type in _CLASS_TYPES and _text(declared.child_by_field_name("name")) == name:
             return declared
     return None
-
-
-def _named_import(root: Node, local_name: str) -> tuple[str, str] | None:
-    """The name *local_name* has in its module, and the module, if a named import brings it in."""
-    for specifier in _import_specifiers(root):
-        if _local_name(specifier) == local_name:
-            return _text(specifier.child_by_field_name("name")), _import_module(specifier)
-    return None
-
-
-def _import_specifiers(root: Node) -> list[Node]:
-    """Every `{ a }` and `{ a as b }` the file's import statements hold."""
-    return [node for node in _walk(root) if node.type == "import_specifier"
-            and _import_statement(node) is not None]
-
-
-def _import_statement(node: Node) -> Node | None:
-    """The import statement *node* is part of."""
-    current = node.parent
-    while current is not None and current.type != "import_statement":
-        current = current.parent
-    return current
-
-
-def _local_name(specifier: Node) -> str:
-    """The name an import specifier gives in the importing file."""
-    alias = specifier.child_by_field_name("alias")
-    return _text(alias if alias is not None else specifier.child_by_field_name("name"))
-
-
-def _import_module(specifier: Node) -> str:
-    """The module the specifier's import statement names, without its quotes."""
-    statement = _import_statement(specifier)
-    module = statement.child_by_field_name("source") if statement else None
-    return _text(module).strip("'\"") if module is not None else ""
 
 
 def _imported_file(parser: CodeParser, file: SourceFile, module: str) -> SourceFile | None:
@@ -332,14 +295,14 @@ def _import_for_caller(
         return "" if _type_origin(parser, caller, name) == wanted else None
     path, original = wanted
     specifier = original if original == name else f"{original} as {name}"
-    return f"import {{ {specifier} }} from '{_relative_module(caller.path, path)}';"
+    return f"import {{ {specifier} }} from '{relative_module(caller.path, path)}';"
 
 
 def _type_origin(parser: CodeParser, file: SourceFile, name: str) -> tuple[Path, str] | None:
     """The file that declares the type *name* means in *file*, and its name there."""
     if _top_level_type(file.root, name):
         return file.path, name
-    imported = _named_import(file.root, name)
+    imported = named_import(file.root, name)
     if imported is None:
         return None
     original, module = imported
@@ -357,7 +320,7 @@ def _top_level_type(root: Node, name: str) -> bool:
 
 def _caller_names(caller: SourceFile) -> set[str]:
     """Every name the caller's imports and top-level declarations take."""
-    names = {_local_name(specifier) for specifier in _import_specifiers(caller.root)}
+    names = {local_name(specifier) for specifier in import_specifiers(caller.root)}
     for declared in _top_level_declarations(caller.root):
         name = declared.child_by_field_name("name")
         if name is not None:
@@ -372,21 +335,6 @@ def _top_level_declarations(root: Node) -> list[Node]:
         if statement.type == "export_statement" else statement
         for statement in root.named_children
     ]
-
-
-def _relative_module(caller: Path, target: Path) -> str:
-    """*target* as a relative module from *caller*'s directory; crg resolves it with its
-    extension."""
-    relative = PurePosixPath(Path(_relpath(target, caller.parent)).as_posix())
-    text = str(relative)
-    return text if text.startswith(".") else f"./{text}"
-
-
-def _relpath(target: Path, start: Path) -> str:
-    """*target* relative to *start*."""
-    import os  # only here: os.path.relpath walks up with `..`, which Path.relative_to cannot
-
-    return os.path.relpath(target, start)
 
 
 def _edits(root: Node, declarations: list[Declaration], imports: list[str]) -> list[Edit]:

@@ -17,6 +17,7 @@ from .new_expression_receivers import type_new_expression_receivers
 from .new_expressions import add_new_expression_calls
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
+from .reexported_imports import bind_reexported_imports
 from .reexports import add_reexport_imports
 from .referenced_tsconfig_aliases import resolve_referenced_tsconfig_aliases
 from .repeated_loads import add_repeated_module_loads
@@ -70,6 +71,9 @@ RULES: tuple[Rule, ...] = (
     # Binds calls on a field a parent class types, as the twin that declares it does; like the
     # rule before it, after every rule that adds or moves CALLS edges or resolves imports.
     type_inherited_fields,
+    # Binds calls on names a barrel imports and exports again, as the twin that imports them
+    # from their origin does; after every rule that adds or moves CALLS edges or resolves imports.
+    bind_reexported_imports,
     # Marks calls on a global built-in unbound, after every rule that adds or moves CALLS edges.
     leave_global_builtin_calls_unbound,
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle

@@ -11,8 +11,9 @@ from __future__ import annotations
 import dataclasses
 import functools
 import logging
+import os
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from tree_sitter import Query, QueryCursor
@@ -191,8 +192,8 @@ def retarget_imports(
 
 
 class TwinCallKey(NamedTuple):
-    """A call edge by what a twin that only adds types leaves alone: kind, the end it does not
-    bind, line, receiver and method; crg keys the calls it binds through a type the same way."""
+    """A call edge by what a twin leaves alone: kind, the end it does not bind, line, receiver
+    and method; crg keys the calls it binds through a type the same way."""
 
     kind: str
     unbound_end: str
@@ -212,11 +213,20 @@ def with_twin_call_bindings(
 ) -> list[EdgeInfo]:
     """*edges*, each call the twin binds to a node taking the twin's binding and extra, tagged.
 
-    For a twin that writes a type the file leaves out: the type gives the twin REFERENCES edges
-    the file does not have, so only call edges are taken, and only where the twin binds.
+    For a twin that writes a type or an import the file leaves out: that gives the twin
+    REFERENCES or IMPORTS_FROM edges the file does not have, so only call edges are taken, and
+    only where the twin binds.
     """
     bindings = _twin_bindings(twin)
     return [_bound(edge, bindings, rule_name) for edge in edges]
+
+
+def relative_module(caller: Path, target: Path) -> str:
+    """*target* as a relative module from *caller*'s directory; crg resolves it with its
+    extension."""
+    relative = PurePosixPath(Path(os.path.relpath(target, caller.parent)).as_posix())
+    module = str(relative)
+    return module if module.startswith(".") else f"./{module}"
 
 
 def file_path(nodes: list[NodeInfo]) -> Path:
@@ -281,9 +291,8 @@ def _twin_bindings(twin: list[EdgeInfo]) -> dict[TwinCallKey, EdgeInfo]:
 def _twin_call_key(edge: EdgeInfo) -> TwinCallKey | None:
     """*edge*'s key: a CALLS edge by its caller, a TESTED_BY edge by its test."""
     # Not `member_call`: crg leaves it out of a call whose receiver and method are on two lines.
-    called_on = receiver(edge)
-    if called_on is None:
-        return None
+    # A call with no receiver (`f()`, `new X()`) has the empty one.
+    called_on = receiver(edge) or ""
     if edge.kind == "CALLS":
         return TwinCallKey(edge.kind, edge.source, edge.line, called_on, _method(edge.target))
     if edge.kind == "TESTED_BY":

@@ -127,3 +127,50 @@ def last_part(qualified_name: str) -> str:
 def text(node: Node) -> str:
     """The source text of *node*."""
     return node.text.decode("utf-8", errors="replace")
+
+
+def walk(node: Node) -> list[Node]:
+    """*node* and every node under it."""
+    found, stack = [], [node]
+    while stack:
+        current = stack.pop()
+        found.append(current)
+        stack.extend(current.children)
+    return found
+
+
+def import_specifiers(root: Node) -> list[Node]:
+    """Every `{ a }` and `{ a as b }` the file's import statements hold."""
+    return [node for node in walk(root)
+            if node.type == "import_specifier" and import_statement(node) is not None]
+
+
+def import_statement(node: Node) -> Node | None:
+    """The import statement *node* is part of."""
+    current = node.parent
+    while current is not None and current.type != "import_statement":
+        current = current.parent
+    return current
+
+
+def local_name(specifier: Node) -> str:
+    """The name an import specifier gives in the importing file."""
+    alias = specifier.child_by_field_name("alias")
+    named = alias if alias is not None else specifier.child_by_field_name("name")
+    return text(named) if named is not None else ""
+
+
+def import_module(specifier: Node) -> str:
+    """The module the specifier's import statement names, without its quotes."""
+    statement = import_statement(specifier)
+    module = statement.child_by_field_name("source") if statement else None
+    return text(module).strip("'\"") if module is not None else ""
+
+
+def named_import(root: Node, name: str) -> tuple[str, str] | None:
+    """The name *name* has in its module, and the module, if a named import brings it in."""
+    for specifier in import_specifiers(root):
+        if local_name(specifier) == name:
+            imported = specifier.child_by_field_name("name")
+            return (text(imported) if imported else ""), import_module(specifier)
+    return None
