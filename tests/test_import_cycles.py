@@ -216,14 +216,22 @@ class TestParserMarksImportsThatDoNotRunAtLoad:
             "a.js": "function f() {\n  return require('./b');\n}\nconst b = require('./b');\n",
             "b.js": "module.exports = 1;\n",
         })
-        assert _context_by_target(tmp_path / "a.js")["b.js"] is None
+        # The fork rule repeated-module-loads keeps the lazy require's own edge too; crg 2.4.0 kept
+        # one edge. The top-level one still runs at load, so the cycle finder's verdict is the same.
+        contexts = {edge.extra.get(IMPORT_CONTEXT_KEY) for edge in _import_edges(tmp_path / "a.js")}
+        assert contexts == {None, IMPORT_CONTEXT_DEFERRED}
 
     def test_javascript_top_level_require_cites_its_own_line(self, tmp_path):
         _write(tmp_path, {
             "a.js": "function f() {\n  return require('./b');\n}\nconst b = require('./b');\n",
             "b.js": "module.exports = 1;\n",
         })
-        assert [edge.line for edge in _import_edges(tmp_path / "a.js")] == [4]
+        # Each require cites its own line (fork rule repeated-module-loads).
+        edges = _import_edges(tmp_path / "a.js")
+        assert sorted((edge.line, edge.extra.get(IMPORT_CONTEXT_KEY)) for edge in edges) == [
+            (2, IMPORT_CONTEXT_DEFERRED),
+            (4, None),
+        ]
 
     @pytest.mark.parametrize(("call", "line"), [
         ("function f() {\n  return require('./b');\n}", 3),
@@ -235,10 +243,12 @@ class TestParserMarksImportsThatDoNotRunAtLoad:
             "b.ts": "export type X = number;\n",
         })
         edges = _import_edges(tmp_path / "a.ts")
-        assert [edge.extra.get(IMPORT_CONTEXT_KEY) for edge in edges] == [
-            IMPORT_CONTEXT_DEFERRED,
+        # The fork rule repeated-module-loads keeps the type import's own edge; crg 2.4.0 moved
+        # it to the lazy load. The cycle finder skips type-only edges: the verdict is the same.
+        assert sorted((edge.line, edge.extra.get(IMPORT_CONTEXT_KEY)) for edge in edges) == [
+            (1, IMPORT_CONTEXT_TYPE_ONLY),
+            (line, IMPORT_CONTEXT_DEFERRED),
         ]
-        assert edges[0].line == line
 
     def test_typescript_top_level_require_after_a_type_import_runs(self, tmp_path):
         _write(tmp_path, {
@@ -246,8 +256,10 @@ class TestParserMarksImportsThatDoNotRunAtLoad:
             "b.ts": "export type X = number;\n",
         })
         edges = _import_edges(tmp_path / "a.ts")
-        assert [(edge.extra.get(IMPORT_CONTEXT_KEY), edge.line) for edge in edges] == [
-            (None, 2),
+        # The fork rule repeated-module-loads keeps the type import's own edge, as above.
+        assert sorted((edge.line, edge.extra.get(IMPORT_CONTEXT_KEY)) for edge in edges) == [
+            (1, IMPORT_CONTEXT_TYPE_ONLY),
+            (2, None),
         ]
 
     def test_ruby_require_inside_a_method(self, tmp_path):

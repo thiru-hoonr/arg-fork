@@ -25,9 +25,11 @@ def test_static_require_resolves_relative_file_and_deduplicates(tmp_path):
     )
 
     imports = _imports(edges)
-    assert len(imports) == 1
-    assert imports[0].source == path.as_posix()
-    assert imports[0].target == dependency.resolve().as_posix()
+    # The fork rule repeated-module-loads gives each require its own edge, as crg gives each
+    # import statement; crg 2.4.0 kept one edge for the module.
+    assert [edge.line for edge in imports] == [1, 2]
+    assert {edge.source for edge in imports} == {path.as_posix()}
+    assert {edge.target for edge in imports} == {dependency.resolve().as_posix()}
 
 
 def test_destructured_require_populates_import_map_for_call_resolution(tmp_path):

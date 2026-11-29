@@ -111,13 +111,9 @@ def twin_call_edges(
     its edges and the file's can be compared line by line. A twin that does not parse cleanly
     adds nothing: around a parse error the rewrite can change what the rest of the file parses to.
     """
-    if parser._get_parser(language).parse(twin_source).root_node.has_error:
-        logger.debug("fork rule %s skipped a twin that does not parse cleanly", rule_name)
-        return []
-    _, twin_edges = parser._extract_bytes(_file_path(nodes), twin_source)
     already_made = Counter(_call_key(edge) for edge in edges if edge.kind in CALL_EDGE_KINDS)
     added = []
-    for edge in twin_edges:
+    for edge in twin_edges(parser, language, nodes, twin_source, rule_name) or []:
         if edge.kind not in CALL_EDGE_KINDS:
             continue
         key = _call_key(edge)
@@ -128,7 +124,26 @@ def twin_call_edges(
     return added
 
 
-def _file_path(nodes: list[NodeInfo]) -> Path:
+def twin_edges(
+    parser: CodeParser,
+    language: str,
+    nodes: list[NodeInfo],
+    twin_source: bytes,
+    rule_name: str,
+) -> list[EdgeInfo] | None:
+    """crg's edges for the twin, read as crg reads the file and with no fork rule; None if unsafe.
+
+    A twin that does not parse cleanly gives None: around a parse error the rewrite can change
+    what the rest of the file parses to.
+    """
+    if parser._get_parser(language).parse(twin_source).root_node.has_error:
+        logger.debug("fork rule %s skipped a twin that does not parse cleanly", rule_name)
+        return None
+    _, edges = parser._extract_bytes(file_path(nodes), twin_source)
+    return edges
+
+
+def file_path(nodes: list[NodeInfo]) -> Path:
     """The parsed file's path, from crg's File node: a rule is not given the path."""
     for node in nodes:
         if node.kind == "File":

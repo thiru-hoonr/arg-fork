@@ -14,6 +14,7 @@ from .new_expressions import add_new_expression_calls
 from .object_properties import add_object_property_functions
 from .private_members import add_private_class_members
 from .reexports import add_reexport_imports
+from .repeated_loads import add_repeated_module_loads
 from .runner_named_methods import store_runner_named_methods_as_calls
 from .runner_property_modifiers import name_modified_runner_properties_after_the_property
 from .test_named_functions import store_test_named_functions_as_functions
@@ -51,6 +52,8 @@ RULES: tuple[Rule, ...] = (
     add_reexport_imports,
     # Adds IMPORTS_FROM edges only, like the re-export rule; no rule before it reads them.
     add_import_equals_imports,
+    # Adds the IMPORTS_FROM edge of each load crg merged into another load of the same module.
+    add_repeated_module_loads,
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle
     # loses them too.
     add_file_level_constants,
