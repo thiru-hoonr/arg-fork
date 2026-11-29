@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tree_sitter import Node
 
-    from ...parser import NodeInfo
+    from ...parser import CodeParser, NodeInfo
+
+logger = logging.getLogger(__name__)
+
+_JAVASCRIPT_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 
 # The syntax crg stores as a Function or Test when it can name it.
 FUNCTION_SYNTAX = frozenset({
@@ -174,3 +181,41 @@ def named_import(root: Node, name: str) -> tuple[str, str] | None:
             imported = specifier.child_by_field_name("name")
             return (text(imported) if imported else ""), import_module(specifier)
     return None
+
+
+def parse_file(parser: CodeParser, path: Path) -> Node | None:
+    """*path*'s syntax tree, read with its own grammar; None when it cannot be read."""
+    try:
+        source = path.read_bytes()
+    except OSError:
+        logger.debug("fork rules could not read %s", path)
+        return None
+    return parser._get_parser(language_of(path)).parse(source).root_node
+
+
+def language_of(path: Path) -> str:
+    """crg's language for a JavaScript-family file; each grammar misreads the others' syntax
+    (JSX in `.tsx` and `.js`, `<T>x` casts in `.ts`)."""
+    if path.suffix == ".tsx":
+        return "tsx"
+    return "javascript" if path.suffix in _JAVASCRIPT_SUFFIXES else "typescript"
+
+
+def declares_at_top(root: Node, name: str) -> bool:
+    """Whether the file declares *name* at its top: a class, function or variable."""
+    for statement in root.named_children:
+        exported = statement.type == "export_statement"
+        declared = statement.child_by_field_name("declaration") if exported else statement
+        if declared is None:
+            continue
+        if text_or_empty(declared.child_by_field_name("name")) == name:
+            return True
+        if any(text_or_empty(d.child_by_field_name("name")) == name
+               for d in declared.named_children if d.type == "variable_declarator"):
+            return True
+    return False
+
+
+def text_or_empty(node: Node | None) -> str:
+    """*node*'s text; empty for no node."""
+    return text(node) if node is not None else ""

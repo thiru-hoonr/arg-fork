@@ -30,3 +30,16 @@ fails leaves the file as crg parsed it and logs a warning.
 | 21 | [new-expression-receiver-types](21-new-expression-receiver-types.md) | `const x = new X(); x.m()` bound by name alone, AMBIGUOUS or unbound | 2026-11-29 |
 | 22 | [inherited-field-types](22-inherited-field-types.md) | `this.logger.log()` on a field a parent class types, bound by name alone or not at all | 2026-11-29 |
 | 23 | [reexported-imports](23-reexported-imports.md) | a name a barrel imports and exports again (`import { X } …; export { X };`) binds to nothing | 2026-11-29 |
+| 24 | [default-export-names](24-default-export-names.md) | `const Users = require('./users-service'); new Users()` binds to nothing when the export is named `UsersService` | 2026-11-30 |
+
+## Not fixed, and why
+
+CALLS targets measured against scip-typescript (`lab/notebooks/targets/`); counts are rules 1–23
+(`lab/output/after-reexports/`). Decided 2026-11-29.
+
+| What crg does | ghost | twenty | Decision | Why |
+|---|---|---|---|---|
+| Two definitions of one name in one file (`function release()` in two `describe` blocks; a method and a same-named handler in one class): the call stays AMBIGUOUS, the right one among its candidates | ~1,160 | ~230 | By design | crg tells the two apart only when it stores them (`:S<hash>` names), after the rules run; fixing it means changing `graph.py` `_align_edge_with_collisions`, outside post-parse rules. No twin. (SYN-F-670) |
+| A method inherited from a parent class imported through a barrel (`tagsPage.goto()`, `goto` in `BasePage`) | ~320 | 0 | By design | `inheritance.py` `resolve_type` finds a TypeScript parent only in a file the caller imports directly; fixing it means changing crg's graph-wide code. (SYN-F-674 part b) |
+| `this.m()` on a method of a mixin parent (`extends Handler('x')`) or of a JavaScript parent class in another file | 111 | 85 | By design | No twin: crg binds no other way of writing it. (SYN-F-676) |
+| Calls on values whose type crg does not know: a function's return value, destructuring, JavaScript variables, chains (`this.a.b.m()`) | ~1,700 | ~800 | By design | Needs the value's type; no twin. (SYN-F-674, SYN-F-673) |

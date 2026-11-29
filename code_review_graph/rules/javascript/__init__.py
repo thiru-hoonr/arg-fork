@@ -6,6 +6,7 @@ from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
 from .declaration_imports import resolve_declaration_file_imports
+from .default_export_names import bind_default_export_names
 from .each_tables import store_each_tables_as_the_outer_call
 from .exported_decorated_classes import start_exported_decorated_classes_at_their_decorator
 from .file_constants import add_file_level_constants
@@ -74,6 +75,9 @@ RULES: tuple[Rule, ...] = (
     # Binds calls on names a barrel imports and exports again, as the twin that imports them
     # from their origin does; after every rule that adds or moves CALLS edges or resolves imports.
     bind_reexported_imports,
+    # Binds calls on a default export taken under another name, as the twin that uses the
+    # export's own name does; after every rule that adds or moves CALLS edges.
+    bind_default_export_names,
     # Marks calls on a global built-in unbound, after every rule that adds or moves CALLS edges.
     leave_global_builtin_calls_unbound,
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle

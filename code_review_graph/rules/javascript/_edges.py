@@ -13,6 +13,7 @@ import functools
 import logging
 import os
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -209,16 +210,20 @@ def receiver(edge: EdgeInfo) -> str | None:
 
 
 def with_twin_call_bindings(
-    edges: list[EdgeInfo], twin: list[EdgeInfo], rule_name: str
+    edges: list[EdgeInfo],
+    twin: list[EdgeInfo],
+    rule_name: str,
+    renames: Mapping[str, str] | None = None,
 ) -> list[EdgeInfo]:
     """*edges*, each call the twin binds to a node taking the twin's binding and extra, tagged.
 
     For a twin that writes a type or an import the file leaves out: that gives the twin
     REFERENCES or IMPORTS_FROM edges the file does not have, so only call edges are taken, and
-    only where the twin binds.
+    only where the twin binds. *renames* maps each name the twin writes differently to its twin
+    name, so a file's call is matched to the twin's (`Users.create` to `UsersService.create`).
     """
     bindings = _twin_bindings(twin)
-    return [_bound(edge, bindings, rule_name) for edge in edges]
+    return [_bound(edge, bindings, rule_name, renames or {}) for edge in edges]
 
 
 def relative_module(caller: Path, target: Path) -> str:
@@ -284,19 +289,25 @@ def _twin_bindings(twin: list[EdgeInfo]) -> dict[TwinCallKey, EdgeInfo]:
     # receiver and method, so edges with one key are bound one way.
     return {
         key: edge for edge in twin
-        if (key := _twin_call_key(edge)) is not None and _is_bound(edge)
+        if (key := _twin_call_key(edge, {})) is not None and _is_bound(edge)
     }
 
 
-def _twin_call_key(edge: EdgeInfo) -> TwinCallKey | None:
-    """*edge*'s key: a CALLS edge by its caller, a TESTED_BY edge by its test."""
+def _twin_call_key(edge: EdgeInfo, renames: Mapping[str, str]) -> TwinCallKey | None:
+    """*edge*'s key, its receiver and method written as the twin writes them: a CALLS edge by
+    its caller, a TESTED_BY edge by its test."""
     # Not `member_call`: crg leaves it out of a call whose receiver and method are on two lines.
     # A call with no receiver (`f()`, `new X()`) has the empty one.
     called_on = receiver(edge) or ""
+    called_on = renames.get(called_on, called_on)
     if edge.kind == "CALLS":
-        return TwinCallKey(edge.kind, edge.source, edge.line, called_on, _method(edge.target))
+        method = _method(edge.target)
+        return TwinCallKey(edge.kind, edge.source, edge.line, called_on,
+                           renames.get(method, method))
     if edge.kind == "TESTED_BY":
-        return TwinCallKey(edge.kind, edge.target, edge.line, called_on, _method(edge.source))
+        method = _method(edge.source)
+        return TwinCallKey(edge.kind, edge.target, edge.line, called_on,
+                           renames.get(method, method))
     return None
 
 
@@ -312,10 +323,13 @@ def _is_bound(edge: EdgeInfo) -> bool:
 
 
 def _bound(
-    edge: EdgeInfo, bindings: dict[TwinCallKey, EdgeInfo], rule_name: str
+    edge: EdgeInfo,
+    bindings: dict[TwinCallKey, EdgeInfo],
+    rule_name: str,
+    renames: Mapping[str, str],
 ) -> EdgeInfo:
     """*edge* as the twin binds it, tagged; *edge* itself where the twin does not bind it."""
-    key = _twin_call_key(edge)
+    key = _twin_call_key(edge, renames)
     twin = bindings.get(key) if key is not None else None
     if twin is None or _same_call(edge, twin):
         return edge

@@ -22,7 +22,6 @@ the barrel, so its IMPORTS_FROM edge stays.
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -35,11 +34,15 @@ from ._edges import (
     with_twin_call_bindings,
 )
 from ._syntax import (
+    declares_at_top,
     import_module,
     import_specifiers,
+    language_of,
     local_name,
     named_import,
+    parse_file,
     text,
+    text_or_empty,
 )
 
 if TYPE_CHECKING:
@@ -47,11 +50,8 @@ if TYPE_CHECKING:
 
     from ...parser import CodeParser, EdgeInfo, NodeInfo
 
-logger = logging.getLogger(__name__)
-
 RULE_NAME = "reexported-imports"
 
-_JAVASCRIPT_SUFFIXES = frozenset({".js", ".jsx", ".mjs", ".cjs"})
 
 
 class Origin(NamedTuple):
@@ -91,7 +91,7 @@ def bind_reexported_imports(
 
 def _move(parser: CodeParser, caller: Path, language: str, specifier: Node) -> Move | None:
     """The import that gives *specifier*'s name from its origin, if a barrel passes it on."""
-    exported = _text_of(specifier.child_by_field_name("name"))
+    exported = text_or_empty(specifier.child_by_field_name("name"))
     origin = _origin(parser, caller, language, import_module(specifier), exported)
     if origin is None:
         return None
@@ -105,56 +105,19 @@ def _origin(
 ) -> Origin | None:
     """Where the barrel *module* imports the name it exports as *exported*, if it does."""
     barrel = parser._resolve_module_to_file(module, str(caller), language)
-    root = _parsed(parser, Path(barrel)) if barrel else None
+    root = parse_file(parser, Path(barrel)) if barrel else None
     local = _plain_export(root, exported) if root is not None else None
     imported = named_import(root, local) if root is not None and local else None
     if barrel is None or imported is None:
         return None
     name, source_module = imported
-    resolved = parser._resolve_module_to_file(source_module, barrel, _language(Path(barrel)))
-    origin_root = _parsed(parser, Path(resolved)) if resolved else None
+    resolved = parser._resolve_module_to_file(source_module, barrel, language_of(Path(barrel)))
+    origin_root = parse_file(parser, Path(resolved)) if resolved else None
     # crg names a target in the file it imports from even when that file is another barrel,
     # where no such node exists: only a file that declares the name is an origin.
-    if resolved is None or origin_root is None or not _declares(origin_root, name):
+    if resolved is None or origin_root is None or not declares_at_top(origin_root, name):
         return None
     return Origin(Path(resolved), name)
-
-
-def _parsed(parser: CodeParser, path: Path) -> Node | None:
-    """*path*'s syntax tree, as crg would parse it; None when it cannot be read."""
-    try:
-        source = path.read_bytes()
-    except OSError:
-        logger.debug("fork rule %s could not read %s", RULE_NAME, path)
-        return None
-    return parser._get_parser(_language(path)).parse(source).root_node
-
-
-def _language(path: Path) -> str:
-    """crg's language for a file crg resolves an import to."""
-    if path.suffix == ".tsx":
-        return "tsx"
-    return "javascript" if path.suffix in _JAVASCRIPT_SUFFIXES else "typescript"
-
-
-def _declares(root: Node, name: str) -> bool:
-    """Whether the file declares *name* at its top: a class, function or variable."""
-    for statement in root.named_children:
-        exported = statement.type == "export_statement"
-        declared = statement.child_by_field_name("declaration") if exported else statement
-        if declared is None:
-            continue
-        if _text_of(declared.child_by_field_name("name")) == name:
-            return True
-        if any(_text_of(d.child_by_field_name("name")) == name
-               for d in declared.named_children if d.type == "variable_declarator"):
-            return True
-    return False
-
-
-def _text_of(node: Node | None) -> str:
-    """*node*'s text; empty for no node."""
-    return text(node) if node is not None else ""
 
 
 def _plain_export(root: Node, exported: str) -> str | None:
