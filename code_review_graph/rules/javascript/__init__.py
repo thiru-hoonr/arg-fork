@@ -5,6 +5,7 @@ from __future__ import annotations
 from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
+from .declaration_imports import resolve_declaration_file_imports
 from .each_tables import store_each_tables_as_the_outer_call
 from .exported_decorated_classes import start_exported_decorated_classes_at_their_decorator
 from .file_constants import add_file_level_constants
@@ -54,6 +55,8 @@ RULES: tuple[Rule, ...] = (
     add_import_equals_imports,
     # Adds the IMPORTS_FROM edge of each load crg merged into another load of the same module.
     add_repeated_module_loads,
+    # Resolves IMPORTS_FROM edges to declaration files, after every rule that adds them.
+    resolve_declaration_file_imports,
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle
     # loses them too.
     add_file_level_constants,
