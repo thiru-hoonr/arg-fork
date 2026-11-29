@@ -26,3 +26,4 @@ fails leaves the file as crg parsed it and logs a warning.
 | 17 | [repeated-module-loads](17-repeated-module-loads.md) | a second `require`/`import()` of a module gives no IMPORTS_FROM edge | 2026-11-29 |
 | 18 | [declaration-file-imports](18-declaration-file-imports.md) | an import of a module that is only a `.d.ts` keeps the raw specifier | 2026-11-29 |
 | 19 | [referenced-tsconfig-aliases](19-referenced-tsconfig-aliases.md) | an import through an alias a referenced tsconfig declares keeps the raw specifier | 2026-11-29 |
+| 20 | [global-builtin-receivers](20-global-builtin-receivers.md) | `Date.now()` bound to a repo function named `now` | 2026-11-29 |

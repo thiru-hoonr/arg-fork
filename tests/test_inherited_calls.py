@@ -505,8 +505,10 @@ def test_setting_aside_the_callers_own_method_does_not_crown_another(tmp_path):
 
     assert len(rows) == 1
     assert rows[0]["target"] == "random"
-    assert rows[0]["tier"] == "AMBIGUOUS"
-    assert f"{root}/creator.ts::MotherCreator.random" in rows[0]["extra"]["ambiguous_targets"]
+    # The fork rule global-builtin-receivers marks a call on the global `Math` as naming no node,
+    # so it is not even a guess at a repo method; crg 2.4.0 listed both `random`s, AMBIGUOUS.
+    assert rows[0]["tier"] == "UNRESOLVED"
+    assert f"{root}/creator.ts::MotherCreator.random" not in str(rows[0]["extra"])
 
 
 def test_python_two_parents_that_both_declare_it_do_not_bind(tmp_path):
