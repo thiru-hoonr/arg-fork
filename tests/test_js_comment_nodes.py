@@ -395,7 +395,8 @@ def test_top_level_comment_has_no_enclosing_function(tmp_path):
 
 
 def test_other_languages_get_no_comment_nodes(tmp_path):
-    nodes, _ = _parse(tmp_path, "leads.py", "# Loads a lead.\ndef load():\n    pass\n")
+    # Python has its own comment pass (test_python_comment_nodes.py); Go has none.
+    nodes, _ = _parse(tmp_path, "leads.go", "package leads\n\n// Loads a lead.\nfunc load() {}\n")
 
     assert _comments(nodes) == []
 

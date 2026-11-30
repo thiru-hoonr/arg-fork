@@ -18,11 +18,13 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import threading
+import warnings
 from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path, PurePath
 from typing import Any, NamedTuple, Optional
@@ -3940,6 +3942,11 @@ def _documented_code_node(
     span = _next_code_span(run.last)
     if span is None:
         return None
+    return _code_node_spanning(span, code)
+
+
+def _code_node_spanning(span: _CodeSpan, code: _CodeIndex) -> Optional[NodeInfo]:
+    """Return the code node that starts within the span's header lines and ends with it."""
     spanning_the_code = (
         node
         for line in range(span.first_line, span.declaration_line + 1)
@@ -3979,6 +3986,226 @@ def _comment_node_info(
         language=language,
         extra=extra,
     )
+
+
+# ---------------------------------------------------------------------------
+# Python comments and docstrings
+# ---------------------------------------------------------------------------
+# The JavaScript rules above, plus what Python needs: own-line `#` lines merge only at one
+# indentation; directives, license headers and commented-out code document nothing; a module-level
+# comment that documents no code documents the file; a docstring is a Docstring node that
+# documents the module (file), class or def it opens. Every comment carries extra["role"].
+
+# PEP 263: the encoding declaration, on line 1 or 2.
+_PY_ENCODING_LINE = re.compile(rb"^#.*?coding[:=][ \t]*[-\w.]+")
+# Comments written for a tool, not a reader; the last group is semgrep's markers.
+_PY_TOOL_DIRECTIVE = re.compile(
+    rb"^#\s*(noqa\b|type:|pylint:|pragma:|fmt:|isort:|mypy:|pyright:|ruff:|nosec\b"
+    rb"|flake8[:\s]|pyre-|yapf:|nosemgrep\b|ruleid:|ok:|todoruleid:|todook:)",
+    re.IGNORECASE,
+)
+_PY_LICENSE = re.compile(rb"licen[cs]e|copyright|spdx-license-identifier", re.IGNORECASE)
+_PY_CONSTANT_NAME = re.compile(rb"^_*[A-Z][A-Z0-9_]*$")
+_PY_DEFINITIONS = frozenset({"function_definition", "class_definition"})
+# Where a statement, and so a documenting comment, can sit. A comment under any other node is
+# inside an expression (a decorator's arguments, a list, a call) and documents nothing.
+_PY_STATEMENT_PLACES = frozenset({
+    "module", "block", "decorated_definition", "function_definition", "class_definition",
+    "if_statement", "elif_clause", "else_clause", "for_statement", "while_statement",
+    "try_statement", "except_clause", "except_group_clause", "finally_clause",
+    "with_statement", "match_statement", "case_clause",
+})
+# What `ast.get_docstring` accepts: a string, implicit concatenation, or a parenthesised string.
+_PY_DOCSTRING_EXPRESSIONS = frozenset({"string", "concatenated_string", "parenthesized_expression"})
+_PY_PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
+
+
+def _py_is_directive(source: bytes, comment: Any) -> bool:
+    """Return whether a comment is a shebang, an encoding line or a tool directive."""
+    text = source[comment.start_byte:comment.end_byte]
+    row = comment.start_point[0]
+    return (
+        (row == 0 and text.startswith(b"#!"))
+        or (row <= 1 and bool(_PY_ENCODING_LINE.match(text)))
+        or bool(_PY_TOOL_DIRECTIVE.match(text))
+    )
+
+
+def _py_continues_run(source: bytes, run: _CommentRun, comment: Any) -> bool:
+    """Return whether the comment extends the run of own-line comments above it."""
+    between = source[run.last.end_byte:comment.start_byte]
+    return (
+        _starts_own_line(source, run.first)
+        and between.count(b"\n") == 1
+        and not between.strip()
+        and comment.start_point[1] == run.first.start_point[1]
+        and not _py_is_directive(source, run.first)
+        and not _py_is_directive(source, comment)
+    )
+
+
+def _py_comment_runs(root: Any, source: bytes) -> list[_CommentRun]:
+    """Group the file's comments into runs, merging own-line lines at one indentation."""
+    runs: list[_CommentRun] = []
+    for node in _comments_in_order(root):
+        if runs and _py_continues_run(source, runs[-1], node):
+            runs[-1] = runs[-1]._replace(last=node)
+        else:
+            runs.append(_CommentRun(first=node, last=node))
+    return runs
+
+
+def _py_first_code_row(root: Any) -> Optional[int]:
+    """Return the row of the module's first statement, or None for a file without code."""
+    first = _skip_siblings(root.named_children[0] if root.named_children else None, _COMMENT)
+    return first.start_point[0] if first is not None else None
+
+
+def _py_comment_role(
+    run: _CommentRun, source: bytes, is_header: bool, first_code_row: Optional[int],
+) -> str:
+    """Return what a comment is for: directive, license, commented-out code, or doc."""
+    if _py_is_directive(source, run.first):
+        return "directive"
+    above_all_code = first_code_row is None or run.last.start_point[0] < first_code_row
+    text = source[run.first.start_byte:run.last.end_byte]
+    if is_header and above_all_code and _PY_LICENSE.search(text):
+        return "license"
+    if _py_is_commented_out_code(run, source):
+        return "commented-out code"
+    return "doc"
+
+
+def _py_is_commented_out_code(run: _CommentRun, source: bytes) -> bool:
+    """Return whether a comment's text, without its `#`, parses as Python statements."""
+    lines = source[run.first.start_byte:run.last.end_byte].decode("utf-8", errors="replace")
+    text = textwrap.dedent("\n".join(line.lstrip()[1:] for line in lines.splitlines()))
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # invalid escapes in prose warn, they do not fail
+            body = ast.parse(text).body
+    except _PY_PARSE_ERRORS:
+        return False
+    encoded = [line.encode("utf-8") for line in text.splitlines()]
+    return any(not _py_prose_like(statement, encoded) for statement in body)
+
+
+def _py_prose_like(statement: ast.stmt, lines: list[bytes]) -> bool:
+    """Return whether a statement is also prose: `Helpers`, `OIN: 20-digit`, `R (receiver)`."""
+    if isinstance(statement, ast.Expr):
+        # A bare expression is code only when it calls something: `GMT+12` parses as maths.
+        return not any(_py_is_call(node, lines) for node in ast.walk(statement.value))
+    return isinstance(statement, ast.AnnAssign) and statement.value is None
+
+
+def _py_is_call(node: ast.AST, lines: list[bytes]) -> bool:
+    """Return whether a node is a call written as code, `name(`, not prose's `name (`."""
+    if not isinstance(node, ast.Call):
+        return False
+    end = node.func.end_col_offset or 0  # ast columns are UTF-8 byte offsets
+    return lines[(node.func.end_lineno or 1) - 1][end:end + 1] == b"("
+
+
+def _py_inside_expression(comment: Any) -> bool:
+    """Return whether a comment sits inside an expression rather than between statements."""
+    ancestor = comment.parent
+    while ancestor is not None:
+        if ancestor.type not in _PY_STATEMENT_PLACES:
+            return True
+        ancestor = ancestor.parent
+    return False
+
+
+def _py_code_below(comment: Any) -> Any:
+    """Return the statement after a comment in its block, skipping comments, or None."""
+    below = _skip_siblings(comment.next_named_sibling, _COMMENT)
+    if below is not None and below.type == "block":
+        # tree-sitter puts a comment on a body's first line before the body's block.
+        first = below.named_children[0] if below.named_children else None
+        below = _skip_siblings(first, _COMMENT)
+    return below
+
+
+def _py_documented_code_node(
+    run: _CommentRun, source: bytes, code: _CodeIndex,
+) -> Optional[NodeInfo]:
+    """Return the def or class an own-line comment documents, or None."""
+    if not _starts_own_line(source, run.first) or _py_inside_expression(run.first):
+        return None
+    decorated = _declaration_among_whose_decorators(run.last)
+    if decorated is not None:
+        return _code_node_spanning(_code_span(decorated, decorated), code)
+    below = _py_code_below(run.last)
+    # Python has no braces: a comment documents only code written at its indentation.
+    if below is None or below.start_point[1] != run.first.start_point[1]:
+        return None
+    return _code_node_spanning(_code_span(below, below), code)
+
+
+def _py_documents_file(run: _CommentRun, source: bytes) -> bool:
+    """Return whether a module-level comment that documents no code documents the file."""
+    if not _starts_own_line(source, run.first) or _py_inside_expression(run.first):
+        return False
+    below = _py_code_below(run.last)
+    # A comment above a constant documents the constant, which has no node yet; not the file.
+    return not (
+        below is not None
+        and below.start_point[1] == run.first.start_point[1]
+        and _py_is_constant(below)
+    )
+
+
+def _py_is_constant(statement: Any) -> bool:
+    """Return whether a statement gives a value to UPPER_CASE names only: `A = B = 1`."""
+    node = statement
+    if node.type == "expression_statement" and node.named_child_count == 1:
+        node = node.named_children[0]
+    if node.type != "assignment":
+        return False
+    while node.type == "assignment":
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        if left is None or right is None or left.type != "identifier":
+            return False
+        if not _PY_CONSTANT_NAME.match(left.text):
+            return False
+        node = right
+    return True
+
+
+def _py_docstrings(root: Any) -> Iterator[tuple[Any, Any]]:
+    """Yield (docstring statement, owner) for the module and every def and class that has one."""
+    owners = [root]
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.type in _PY_DEFINITIONS:
+            owners.append(node)
+        pending.extend(node.named_children)
+    for owner in owners:
+        block = owner if owner is root else owner.child_by_field_name("body")
+        statement = _py_docstring_statement(block) if block is not None else None
+        if statement is not None:
+            yield statement, owner
+
+
+def _py_docstring_statement(block: Any) -> Any:
+    """Return the statement that is a block's docstring, or None, as `ast.get_docstring` does."""
+    first = block.named_children[0] if block.named_children else None
+    statement = _skip_siblings(first, _COMMENT)
+    if statement is None:
+        return None
+    expression = statement
+    if expression.type == "expression_statement":
+        if expression.named_child_count != 1:
+            return None
+        expression = expression.named_children[0]
+    if expression.type not in _PY_DOCSTRING_EXPRESSIONS:
+        return None
+    try:
+        value = ast.literal_eval(expression.text.decode("utf-8", errors="strict"))
+    except (*_PY_PARSE_ERRORS, UnicodeDecodeError):
+        return None  # f-strings and bytes are not docstrings
+    return statement if isinstance(value, str) else None
 
 
 # ---------------------------------------------------------------------------
@@ -4602,9 +4829,10 @@ class CodeParser:
                         extra=edge.extra.copy(),
                     ))
 
-        if language in _JS_COMMENT_LANGUAGES:
+        if language in _JS_COMMENT_LANGUAGES or language == "python":
+            comment_pass = self._python_comments if language == "python" else self._js_comments
             try:
-                comment_nodes, comment_edges = self._js_comments(
+                comment_nodes, comment_edges = comment_pass(
                     tree.root_node, parse_source, file_path_str, language, nodes,
                 )
             except Exception:  # comments must never cost the file its parse
@@ -23130,6 +23358,86 @@ class CodeParser:
                     line=comment.line_start,
                 ))
         return comment_nodes, comment_edges
+
+    def _python_comments(
+        self, root: Any, source: bytes, file_path: str, language: str, nodes: list[NodeInfo],
+    ) -> tuple[list[NodeInfo], list[EdgeInfo]]:
+        """Return the file's Comment and Docstring nodes with their CONTAINS and DOCUMENTS edges."""
+        code = _index_code_nodes(nodes)
+        found: list[NodeInfo] = []
+        edges: list[EdgeInfo] = []
+        runs = _py_comment_runs(root, source)
+        header = next((run for run in runs if not _py_is_directive(source, run.first)), None)
+        first_code_row = _py_first_code_row(root)
+        for run in runs:
+            enclosing = _enclosing_code_node(run.first, code)
+            role = _py_comment_role(run, source, run is header, first_code_row)
+            comment = _comment_node_info(
+                run, source, file_path, language,
+                enclosing=self._node_qualified(enclosing) if enclosing else None,
+            )
+            comment = replace(comment, extra={**comment.extra, "role": role})
+            found.append(comment)
+            edges += self._documentation_edges(
+                comment, self._py_comment_target(run, role, enclosing, source, code, file_path),
+                file_path,
+            )
+        for statement, owner in _py_docstrings(root):
+            enclosing = _enclosing_code_node(statement, code)
+            run = _CommentRun(first=statement, last=statement)
+            docstring = _comment_node_info(
+                run, source, file_path, language,
+                enclosing=self._node_qualified(enclosing) if enclosing else None,
+            )
+            row, column = statement.start_point
+            docstring = replace(
+                docstring, kind="Docstring", name=f"docstring@{row + 1}:{column + 1}",
+            )
+            found.append(docstring)
+            edges += self._documentation_edges(
+                docstring, self._py_docstring_target(owner, root, code, file_path), file_path,
+            )
+        return found, edges
+
+    def _py_comment_target(
+        self, run: _CommentRun, role: str, enclosing: Optional[NodeInfo], source: bytes,
+        code: _CodeIndex, file_path: str,
+    ) -> Optional[str]:
+        """Return the qualified name a comment documents: its def or class, the file, or None."""
+        if role != "doc":
+            return None
+        documented = _py_documented_code_node(run, source, code)
+        if documented is not None:
+            return self._node_qualified(documented)
+        if enclosing is None and _py_documents_file(run, source):
+            return file_path
+        return None
+
+    def _py_docstring_target(
+        self, owner: Any, root: Any, code: _CodeIndex, file_path: str,
+    ) -> Optional[str]:
+        """Return the qualified name a docstring documents: the file, or its def or class."""
+        if owner is root:
+            return file_path
+        span = (owner.start_point[0] + 1, owner.end_point[0] + 1)
+        documented = code.by_span.get(span)
+        return self._node_qualified(documented) if documented is not None else None
+
+    def _documentation_edges(
+        self, node: NodeInfo, documented: Optional[str], file_path: str,
+    ) -> list[EdgeInfo]:
+        """Return the file's CONTAINS edge to a comment or docstring, and its DOCUMENTS edge."""
+        qualified = self._node_qualified(node)
+        edges = [EdgeInfo(
+            kind="CONTAINS", source=file_path, target=qualified,
+            file_path=file_path, line=node.line_start,
+        )]
+        if documented is not None:
+            edges.append(EdgeInfo(
+                kind="DOCUMENTS", source=qualified, target=documented,
+                file_path=file_path, line=node.line_start,
+            ))
+        return edges
 
     # Leaf node types that typically carry a definition's name across grammars.
     # Used when descending from a configured ``name_field`` target to a clean
