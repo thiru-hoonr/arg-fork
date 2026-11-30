@@ -9,6 +9,10 @@ Results compare crg with the reference parser (`code-graph-rnd/js-ref`, TypeScri
 crm-prototype, nestjs-realworld-example-app, vue-element-admin, ghost and twenty. A count is
 right / missed / invented; score = right ÷ (right + missed + invented).
 
+Change 11 does the same for Python: `#` comments become Comment nodes and docstrings Docstring
+nodes, compared with `code-graph-rnd/py-ref/comments.py` (CPython `tokenize` and `ast`) on
+fastapi-realworld-example-app and saleor.
+
 | # | Change | Fixes | Added |
 |---|---|---|---|
 | 1 | [comment-nodes](01-comment-nodes.md) | comments dropped | 2026-11-26 |
@@ -21,3 +25,4 @@ right / missed / invented; score = right ÷ (right + missed + invented).
 | 8 | [comments-above-overloads](08-comments-above-overloads.md) | comments above TypeScript overloads linked to nothing | 2026-11-26 |
 | 9 | [whole-declaration](09-whole-declaration.md) | comments linked to a callback inside a decorator | 2026-11-26 |
 | 10 | [comments-among-class-decorators](10-comments-among-class-decorators.md) | comments between a class's decorators linked to nothing | 2026-11-26 |
+| 11 | [python-comments](11-python-comments.md) | Python comments and docstrings dropped | 2026-11-30 |
