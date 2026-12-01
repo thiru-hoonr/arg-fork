@@ -15,6 +15,8 @@ import pytest
 from code_review_graph import parser as parser_module
 from code_review_graph.graph import qualified_name_of
 from code_review_graph.parser import CodeParser, EdgeInfo, NodeInfo
+from code_review_graph.rules import javascript
+from code_review_graph.rules.javascript.comments import add_comment_nodes
 
 
 def _parse(tmp_path: Path, name: str, source: str) -> tuple[list[NodeInfo], list[EdgeInfo]]:
@@ -349,7 +351,7 @@ def test_header_comment_above_an_import_documents_nothing(tmp_path):
 def test_comment_above_code_that_is_not_a_node_documents_nothing(tmp_path):
     nodes, edges = _parse(tmp_path, "leads.js", """
         // Retry count.
-        const retries = 3;
+        let retries = 3;
     """)
 
     assert _documented(nodes, edges) == set()
@@ -415,7 +417,8 @@ def _fail(*_args: object) -> None:
 
 def test_failing_comment_pass_leaves_the_file_as_crg_parsed_it(tmp_path, monkeypatch):
     source = "// Loads a lead.\nconst load = () => {};\n"
-    monkeypatch.setattr(parser_module, "_JS_COMMENT_LANGUAGES", frozenset())
+    without_the_rule = tuple(rule for rule in javascript.RULES if rule is not add_comment_nodes)
+    monkeypatch.setattr(javascript, "RULES", without_the_rule)
     without_comments = _parse(tmp_path, "leads.js", source)
     monkeypatch.undo()
     monkeypatch.setattr(parser_module, "_js_comment_runs", _fail)

@@ -18,6 +18,7 @@ options after ``extends``, with the ``_base_url_dir`` and ``_paths_dir`` anchors
 ``CodeParser._TEST_MODIFIER_SUFFIXES``, how ``_extract_bytes`` makes TESTED_BY edges (and that it
 runs no rule, so a twin source is read as crg reads it), and how
 crg names a test block (``describe('x', …)`` on line 3 is ``describe:x@L3``).
+Fork code in parser.py a rule relies on: ``CodeParser._js_comments`` (the comment pass, SYN-F-616).
 """
 
 from __future__ import annotations

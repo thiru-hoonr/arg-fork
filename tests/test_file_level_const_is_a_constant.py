@@ -76,7 +76,9 @@ def graph_rows(directory: Path, name: str, source: str) -> tuple[list[tuple], li
     node_rows = sorted(
         (
             n.kind, n.name.replace(root, ""), n.line_start, n.line_end,
-            n.parent_name, n.params, n.return_type, n.is_test, repr(sorted(n.extra.items())),
+            n.parent_name, n.params, n.return_type, n.is_test,
+            # A comment's `enclosing` is a qualified name, so it holds the directory too.
+            repr(sorted(n.extra.items())).replace(root, ""),
         )
         for n in nodes
     )

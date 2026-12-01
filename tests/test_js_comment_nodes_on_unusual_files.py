@@ -35,8 +35,10 @@ CASES = {
     "slashes-inside-regex": Case(
         b"const r = /\\/\\/ not/;\n// yes\nfunction f() {}\n", [(2, 2)], 1,
     ),
+    # One arrow per line: 2,000 functions starting on one line would make it a minified bundle.
     "deep-nesting": Case(
-        b"const f = () => {" * 2000 + b"\n// deep\nconst g = 1;\n" + b"};" * 2000, [(2, 2)], 0,
+        b"const f = () => {\n" * 2000 + b"// deep\nconst g = 1;\n" + b"};" * 2000,
+        [(2001, 2001)], 0,
     ),
     "five-megabyte-comment": Case(b"/*" + b"x" * 5_000_000 + b"*/\nfunction f() {}\n", [(1, 1)], 1),
     "decorator-at-end-of-file": Case(b"// a\n@Dec()\n", [(1, 1)], 0, file_name="leads.ts"),

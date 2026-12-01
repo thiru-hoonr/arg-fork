@@ -3783,7 +3783,6 @@ def _ansible_is_play_item(item: object) -> bool:
 # JavaScript / TypeScript comments (SYN-F-616)
 # ---------------------------------------------------------------------------
 
-_JS_COMMENT_LANGUAGES = frozenset({"javascript", "typescript", "tsx"})
 # An editor may start a UTF-8 file with these bytes; they are not code before a comment.
 _UTF8_BYTE_ORDER_MARK = b"\xef\xbb\xbf"
 _COMMENT = frozenset({"comment"})
@@ -4836,10 +4835,11 @@ class CodeParser:
                         extra=edge.extra.copy(),
                     ))
 
-        if language in _JS_COMMENT_LANGUAGES or language == "python":
-            comment_pass = self._python_comments if language == "python" else self._js_comments
+        # JavaScript and TypeScript comments are read by the rule `comments`, after the rules that
+        # add and remove nodes; Python has no such rules, so its comments are read here.
+        if language == "python":
             try:
-                comment_nodes, comment_edges = comment_pass(
+                comment_nodes, comment_edges = self._python_comments(
                     tree.root_node, parse_source, file_path_str, language, nodes,
                 )
             except Exception:  # comments must never cost the file its parse

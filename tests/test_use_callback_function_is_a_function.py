@@ -35,7 +35,9 @@ def graph_rows(directory: Path, name: str, source: str) -> tuple[list[tuple], li
     node_rows = sorted(
         (
             n.kind, n.name.replace(root, ""), n.line_start, n.line_end, n.parent_name,
-            n.params, n.return_type, n.is_test, repr(sorted(_untagged(n.extra).items())),
+            n.params, n.return_type, n.is_test,
+            # A comment's `enclosing` is a qualified name, so it holds the directory too.
+            repr(sorted(_untagged(n.extra).items())).replace(root, ""),
         )
         for n in nodes
     )
@@ -131,9 +133,14 @@ TWIN_CASES = {
           );
         }
         """,
+    # The arguments start their own line, so the comment's column, which names its Comment node,
+    # is the same after `useCallback(` and after `memo(`.
     "comment_before_the_function.tsx": """\
         function Form() {
-          const save = {wrapper}(/* stable */ (x) => api.post(x), [api]);
+          const save = {wrapper}(
+            /* stable */ (x) => api.post(x),
+            [api],
+          );
         }
         """,
     "two_in_one_declaration.tsx": """\

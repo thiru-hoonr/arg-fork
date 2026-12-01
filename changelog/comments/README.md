@@ -30,3 +30,4 @@ fastapi-realworld-example-app and saleor.
 | 12 | [unusual-files](12-unusual-files.md) | no tests for broken files | 2026-11-26 |
 | 13 | [jsdoc-on-variable-functions](13-jsdoc-on-variable-functions.md) | JSDoc dropped for arrow and variable functions | 2026-11-26 |
 | 14 | [same-name-targets](14-same-name-targets.md) | comments on the second of two same-name nodes linked to the first | 2026-11-28 |
+| 15 | [comment-pass-as-a-rule](15-comment-pass-as-a-rule.md) | comments linked to nodes the JavaScript rules remove, not to nodes they add | 2026-11-28 |

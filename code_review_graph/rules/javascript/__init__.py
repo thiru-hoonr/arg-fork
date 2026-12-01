@@ -5,6 +5,7 @@ from __future__ import annotations
 from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
+from .comments import add_comment_nodes
 from .declaration_imports import resolve_declaration_file_imports
 from .default_export_names import bind_default_export_names
 from .each_tables import store_each_tables_as_the_outer_call
@@ -83,6 +84,9 @@ RULES: tuple[Rule, ...] = (
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle
     # loses them too.
     add_file_level_constants,
+    # After every rule that removes or adds Functions and Constants, so comments link to the nodes
+    # the file keeps; before the bundle rule, so a bundle loses its comments too.
+    add_comment_nodes,
     # Runs last: the rules before it re-read the source and add nodes and edges, and a bundle
     # keeps only its File node.
     drop_minified_bundle_contents,
