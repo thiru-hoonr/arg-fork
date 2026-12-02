@@ -5,6 +5,7 @@ from __future__ import annotations
 from .._rule import Rule
 from .arrow_bodies import drop_arrow_body_functions
 from .callback_parameters import drop_callback_parameter_functions
+from .constructor_injects import add_constructor_injects
 from .declaration_imports import resolve_declaration_file_imports
 from .default_export_names import bind_default_export_names
 from .each_tables import store_each_tables_as_the_outer_call
@@ -83,6 +84,9 @@ RULES: tuple[Rule, ...] = (
     # Adds Constant nodes, which no other rule reads; runs before the bundle rule so a bundle
     # loses them too.
     add_file_level_constants,
+    # Adds INJECTS edges only, from crg's Class nodes and REFERENCES edges, which no rule before
+    # it removes; runs before the bundle rule so a bundle loses them too.
+    add_constructor_injects,
     # Runs last: the rules before it re-read the source and add nodes and edges, and a bundle
     # keeps only its File node.
     drop_minified_bundle_contents,

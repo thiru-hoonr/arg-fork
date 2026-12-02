@@ -31,6 +31,7 @@ fails leaves the file as crg parsed it and logs a warning.
 | 22 | [inherited-field-types](22-inherited-field-types.md) | `this.logger.log()` on a field a parent class types, bound by name alone or not at all | 2026-11-29 |
 | 23 | [reexported-imports](23-reexported-imports.md) | a name a barrel imports and exports again (`import { X } …; export { X };`) binds to nothing | 2026-11-29 |
 | 24 | [default-export-names](24-default-export-names.md) | `const Users = require('./users-service'); new Users()` binds to nothing when the export is named `UsersService` | 2026-11-30 |
+| 26 | [constructor-injects](26-constructor-injects.md) | `constructor(private x: T)` gives no INJECTS edge | 2026-11-28 |
 
 ## Not fixed, and why
 

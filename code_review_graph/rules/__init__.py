@@ -17,7 +17,9 @@ options after ``extends``, with the ``_base_url_dir`` and ``_paths_dir`` anchors
 ``parser._is_test_function``, ``parser._TEST_RUNNER_NAMES``,
 ``CodeParser._TEST_MODIFIER_SUFFIXES``, how ``_extract_bytes`` makes TESTED_BY edges (and that it
 runs no rule, so a twin source is read as crg reads it), and how
-crg names a test block (``describe('x', …)`` on line 3 is ``describe:x@L3``).
+crg names a test block (``describe('x', …)`` on line 3 is ``describe:x@L3``), and how
+``_extract_ts_type_reference`` writes the REFERENCES edge of a TypeScript type name (on the
+name's line, to ``file::Name`` when crg resolves it, else the bare name).
 """
 
 from __future__ import annotations
