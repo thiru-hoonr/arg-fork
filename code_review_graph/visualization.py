@@ -231,7 +231,22 @@ def _node_payload(gnode: GraphNode, community_id: int | None) -> dict:
     d["params"] = gnode.params
     d["return_type"] = gnode.return_type
     d["community_id"] = community_id
+    d.update(_misc_extra(gnode))
     return d
+
+
+# The misc-node notebook (codemap-tasks/misc-share) writes these keys into a node's extra.
+# node_to_dict leaves extra out, and the MCP tools share it, so only the export adds them.
+_MISC_EXTRA_KEYS = {
+    "Misc": ("segments", "coverage_percent"),  # the lines a Misc node holds, and its file's coverage
+    "File": ("coverage",),                     # the flag on a file below the coverage threshold
+}
+
+
+def _misc_extra(gnode: GraphNode) -> dict:
+    """Return the misc-node notebook's keys from a node's extra that graph.json carries."""
+    keys = _MISC_EXTRA_KEYS.get(gnode.kind, ())
+    return {key: gnode.extra[key] for key in keys if key in gnode.extra}
 
 
 def _export_flows(store: GraphStore) -> list[dict]:
@@ -537,6 +552,7 @@ def export_graph_data(
             d["params"] = gnode.params
             d["return_type"] = gnode.return_type
             d["community_id"] = community_map.get(gnode.qualified_name)
+            d.update(_misc_extra(gnode))
             nodes.append(d)
 
     name_index = _build_name_index(nodes, seen_qn)
