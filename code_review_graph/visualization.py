@@ -28,7 +28,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Iterable, Iterator, Sequence
 
-from .graph import GraphNode, GraphStore, _sanitize_name, edge_to_dict, node_to_dict
+from .graph import GraphEdge, GraphNode, GraphStore, _sanitize_name, edge_to_dict, node_to_dict
 from .neighbourhood import (
     DEFAULT_DEPTH,
     DEFAULT_MAX_NODES,
@@ -249,6 +249,21 @@ def _misc_extra(gnode: GraphNode) -> dict:
     return {key: gnode.extra[key] for key in keys if key in gnode.extra}
 
 
+# The notebook links a function to its file's Misc node with this edge, marked with its source.
+# crg writes REFERENCES edges too, so the source tells the notebook's apart.
+_MISC_LINK_KIND = "REFERENCES"
+_MISC_SOURCE = "misc-node"
+
+
+def _edge_payload(edge: GraphEdge) -> dict:
+    """The record the export makes for each edge: crg's, plus the names a Misc link reads."""
+    e = edge_to_dict(edge)
+    if edge.kind == _MISC_LINK_KIND and edge.extra.get("source") == _MISC_SOURCE:
+        # edge_to_dict leaves extra out, and the MCP tools share it, so only the export adds it.
+        e["names"] = edge.extra["names"]
+    return e
+
+
 def _export_flows(store: GraphStore) -> list[dict]:
     # Include flows (graceful fallback if table doesn't exist)
     try:
@@ -362,7 +377,7 @@ def _read_edges_touching_nodes(
             stored_ends.update(_name_index_keys(identity))
     found = []
     for edge in store.get_edges_touching(stored_ends):
-        e = edge_to_dict(edge)
+        e = _edge_payload(edge)
         src = _resolve_target(e["source"], e["source"], seen_qn, name_index)
         tgt = _resolve_target(e["target"], e["source"], seen_qn, name_index)
         if src and tgt and (src in wanted or tgt in wanted):
@@ -557,7 +572,7 @@ def export_graph_data(
 
     name_index = _build_name_index(nodes, seen_qn)
 
-    all_edges = [edge_to_dict(e) for e in store.get_all_edges()]
+    all_edges = [_edge_payload(e) for e in store.get_all_edges()]
 
     # Resolve short/unqualified edge targets to full qualified names,
     # then drop edges that still can't be resolved (external/stdlib calls).

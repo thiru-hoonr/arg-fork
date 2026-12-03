@@ -8,3 +8,4 @@ only the export path in `code_review_graph/visualization.py`, and MCP responses 
 | # | Change | Fixes | Added |
 |---|---|---|---|
 | 1 | [misc-extra](01-misc-extra.md) | a Misc node's segments and a file's coverage flag missing from graph.json | 2026-12-03 |
+| 2 | [misc-link-names](02-misc-link-names.md) | the names a function reads from its file's Misc node missing from graph.json | 2026-12-03 |
