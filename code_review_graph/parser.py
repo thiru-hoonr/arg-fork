@@ -3970,13 +3970,20 @@ def _enclosing_code_node(comment: Any, code: _CodeIndex) -> Optional[NodeInfo]:
     return None
 
 
+def _comment_text(raw: bytes) -> str:
+    """Return a comment's source text with \\n line breaks, whatever the file's line endings."""
+    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    # tree-sitter's Python comment ends before \n but keeps the \r of a \r\n line ending
+    return text.rstrip("\r").replace("\r", "\n")
+
+
 def _comment_node_info(
     run: _CommentRun, source: bytes, file_path: str, language: str, enclosing: Optional[str],
 ) -> NodeInfo:
     """Build the Comment node for a run of comments."""
     row, column = run.first.start_point
     extra: dict[str, str] = {
-        "text": source[run.first.start_byte:run.last.end_byte].decode("utf-8", errors="replace"),
+        "text": _comment_text(source[run.first.start_byte:run.last.end_byte]),
     }
     if enclosing is not None:
         extra["enclosing"] = enclosing
@@ -4021,6 +4028,13 @@ _PY_STATEMENT_PLACES = frozenset({
 # What `ast.get_docstring` accepts: a string, implicit concatenation, or a parenthesised string.
 _PY_DOCSTRING_EXPRESSIONS = frozenset({"string", "concatenated_string", "parenthesized_expression"})
 _PY_PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
+
+
+class _Documented(NamedTuple):
+    """What a comment or docstring documents: a definition and its line, or the file (no line)."""
+
+    qualified: str
+    line: Optional[int]
 
 
 def _py_is_directive(source: bytes, comment: Any) -> bool:
@@ -23413,29 +23427,31 @@ class CodeParser:
     def _py_comment_target(
         self, run: _CommentRun, role: str, enclosing: Optional[NodeInfo], source: bytes,
         code: _CodeIndex, file_path: str,
-    ) -> Optional[str]:
-        """Return the qualified name a comment documents: its def or class, the file, or None."""
+    ) -> Optional[_Documented]:
+        """Return what a comment documents: its def or class, the file, or None."""
         if role != "doc":
             return None
         documented = _py_documented_code_node(run, source, code)
         if documented is not None:
-            return self._node_qualified(documented)
+            return _Documented(self._node_qualified(documented), documented.line_start)
         if enclosing is None and _py_documents_file(run, source):
-            return file_path
+            return _Documented(file_path, None)
         return None
 
     def _py_docstring_target(
         self, owner: Any, root: Any, code: _CodeIndex, file_path: str,
-    ) -> Optional[str]:
-        """Return the qualified name a docstring documents: the file, or its def or class."""
+    ) -> Optional[_Documented]:
+        """Return what a docstring documents: the file, or its def or class."""
         if owner is root:
-            return file_path
+            return _Documented(file_path, None)
         span = (owner.start_point[0] + 1, owner.end_point[0] + 1)
         documented = code.by_span.get(span)
-        return self._node_qualified(documented) if documented is not None else None
+        if documented is None:
+            return None
+        return _Documented(self._node_qualified(documented), documented.line_start)
 
     def _documentation_edges(
-        self, node: NodeInfo, documented: Optional[str], file_path: str,
+        self, node: NodeInfo, documented: Optional[_Documented], file_path: str,
     ) -> list[EdgeInfo]:
         """Return the file's CONTAINS edge to a comment or docstring, and its DOCUMENTS edge."""
         qualified = self._node_qualified(node)
@@ -23445,8 +23461,11 @@ class CodeParser:
         )]
         if documented is not None:
             edges.append(EdgeInfo(
-                kind="DOCUMENTS", source=qualified, target=documented,
-                file_path=file_path, line=node.line_start,
+                kind="DOCUMENTS", source=qualified, target=documented.qualified,
+                # The store tells same-name targets apart by the edge's line, as it does for
+                # CONTAINS, so the edge carries the documented node's first line.
+                file_path=file_path,
+                line=node.line_start if documented.line is None else documented.line,
             ))
         return edges
 

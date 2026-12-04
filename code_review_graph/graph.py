@@ -1894,12 +1894,17 @@ class GraphStore:
         self._conn.execute("DELETE FROM edges WHERE file_path = ?", (normalized,))
 
         now = time.time()
+        collisions = self._collision_map(
+            (self._make_qualified(node), node.line_start, node.line_end, qualified)
+            for node, qualified in zip(nodes, identities)
+        )
         if nodes:
             # Planned identities are unique within the file. ON CONFLICT keeps
             # upsert_node()'s semantics for any row another spelling left.
             node_rows: list[tuple] = []
             for node, qualified in zip(nodes, identities):
-                extra = json.dumps(node.extra) if node.extra else "{}"
+                node_extra = self._aligned_enclosing(node, collisions)
+                extra = json.dumps(node_extra) if node_extra else "{}"
                 node_rows.append((
                     node.kind, node.name, qualified, node.file_path,
                     node.line_start, node.line_end, node.language,
@@ -1931,12 +1936,29 @@ class GraphStore:
                 """,
                 node_rows,
             )
-        collisions = self._collision_map(
-            (self._make_qualified(node), node.line_start, node.line_end, qualified)
-            for node, qualified in zip(nodes, identities)
-        )
         self._insert_edges(self._aligned_edges(normalized, edges, collisions), now)
         self._invalidate_cache()
+
+    @staticmethod
+    def _aligned_enclosing(
+        node: NodeInfo, collisions: dict[str, list[tuple[int, int, str]]],
+    ) -> dict:
+        """Point a comment's extra["enclosing"] at the colliding definition whose lines hold it."""
+        # The parser names the enclosing definition by its base identity; when several
+        # definitions share it, the innermost one holding the comment is the enclosing one.
+        enclosing = node.extra.get("enclosing") if node.extra else None
+        candidates = collisions.get(enclosing, []) if enclosing else []
+        if len(candidates) == 1:
+            return {**node.extra, "enclosing": candidates[0][2]}
+        holding = [
+            (line_start, line_end, qualified)
+            for line_start, line_end, qualified in candidates
+            if line_start <= node.line_start <= line_end
+        ]
+        if not holding:
+            return node.extra
+        innermost = min(holding, key=lambda item: item[1] - item[0])[2]
+        return {**node.extra, "enclosing": innermost}
 
     def _insert_edges(self, edges: list[EdgeInfo], now: float) -> None:
         """Insert one file's edges; its previous edge rows are already deleted."""
