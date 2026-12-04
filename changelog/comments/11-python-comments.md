@@ -55,8 +55,9 @@ Not changed by this change:
 - JavaScript and TypeScript comments: `tests/test_js_comment_nodes.py` passes as before. Its test of "a language without comments" now uses Go, since Python has comments.
 - crg's own Python nodes and edges: the same with and without this change (`test_the_pass_adds_nodes_and_edges_and_changes_nothing_else`).
 
-Known problem: `tests/test_token_budget.py::test_default_args_stay_in_budget[get_impact_radius_tool]` fails with this change (20,598 tokens, budget 12,000). `get_impact_radius` lists a changed file's nodes up to 100 nodes and 150 edges, and comment nodes now fill those caps ahead of the file's functions. JavaScript comments do the same on JavaScript files. Not fixed here.
+Known problem: `tests/test_token_budget.py::test_default_args_stay_in_budget[get_impact_radius_tool]` fails with this change (20,598 tokens, budget 12,000). `get_impact_radius` lists a changed file's nodes up to 100 nodes and 150 edges, and comment nodes now fill those caps ahead of the file's functions. JavaScript comments do the same on JavaScript files. Fixed by change 17 (impact-walks-code).
 
 ## History
 
 - 2026-11-30: added.
+- 2026-12-04: the known problem is fixed by change 17.

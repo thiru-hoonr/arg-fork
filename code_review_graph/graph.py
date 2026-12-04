@@ -4427,7 +4427,7 @@ class GraphStore:
     def _impact_seed_qns(self, changed_files: list[str]) -> set[str]:
         """Seed qualified names for the impact traversal.
 
-        Includes every node in the changed files plus, for changed C#
+        Includes every code node in the changed files plus, for changed C#
         files, the namespaces they declare. C# ``using X.Y;`` directives
         store IMPORTS_FROM targets as raw namespace strings rather than
         file paths, so without these bridge seeds the traversal can never
@@ -4447,6 +4447,10 @@ class GraphStore:
         files: list[str] = []
         for f in changed_files:
             for n in self.get_nodes_by_file(f):
+                if n.kind in ("Comment", "Docstring"):
+                    # They describe the changed code and are not changed code: as seeds, a
+                    # commented file's comments filled the capped answer and cut its functions.
+                    continue
                 seeds.add(n.qualified_name)
                 if n.kind == "File":
                     files.append(n.file_path)
@@ -4608,11 +4612,12 @@ class GraphStore:
 
         Dependency-shaped edges propagate from target to source, while
         TESTED_BY propagates from production source to test target. CONTAINS
-        does not expand the traversal because every node in a changed file is
-        already seeded.
+        does not expand the traversal because every code node in a changed file
+        is already seeded. Comments and docstrings are neither seeded nor
+        reached: they describe code, so DOCUMENTS is not traversed either.
 
         Returns dict with:
-          - changed_nodes: nodes in changed files
+          - changed_nodes: code nodes in changed files
           - impacted_nodes: reachable nodes ordered by best-path impact score
           - impacted_files: unique set of affected files
           - edges: connecting edges
@@ -4709,18 +4714,20 @@ class GraphStore:
             "direction TEXT NOT NULL)"
         )
         self._conn.execute("DELETE FROM _impact_policies")
+        # Every kind with a weight or a direction: a direction registered without a weight
+        # (DOCUMENTS) must still apply here, as it does in the NetworkX traversal.
         self._conn.executemany(
             "INSERT INTO _impact_policies "
             "(kind, weight, direction) VALUES (?, ?, ?)",
             [
                 (
                     kind,
-                    weight,
+                    IMPACT_EDGE_WEIGHTS.get(kind, IMPACT_DEFAULT_EDGE_WEIGHT),
                     IMPACT_EDGE_DIRECTIONS.get(
                         kind, IMPACT_DEFAULT_EDGE_DIRECTION,
                     ),
                 )
-                for kind, weight in IMPACT_EDGE_WEIGHTS.items()
+                for kind in IMPACT_EDGE_WEIGHTS.keys() | IMPACT_EDGE_DIRECTIONS.keys()
             ],
         )
         for table in ("_impact_best", "_impact_frontier", "_impact_next"):

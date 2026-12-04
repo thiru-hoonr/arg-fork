@@ -260,6 +260,8 @@ IMPACT_DEFAULT_EDGE_WEIGHT = 0.5
 # intentionally stored in the opposite orientation (production -> test).
 # CONTAINS is not traversed: changing a file already seeds every node in it, and
 # following containment can bridge into unrelated structure through stale edges.
+# DOCUMENTS is not traversed: a comment does not depend on the code it describes, so
+# walking it backwards reported every impacted function's docstring as impacted.
 IMPACT_DIRECTION_INCOMING = "incoming"
 IMPACT_DIRECTION_OUTGOING = "outgoing"
 IMPACT_DIRECTION_NONE = "none"
@@ -273,6 +275,7 @@ IMPACT_EDGE_DIRECTIONS: dict[str, str] = {
     "DEPENDS_ON": IMPACT_DIRECTION_INCOMING,
     "IMPORTS_FROM": IMPACT_DIRECTION_INCOMING,
     "CONTAINS": IMPACT_DIRECTION_NONE,
+    "DOCUMENTS": IMPACT_DIRECTION_NONE,
 }
 # Unknown relationships conservatively follow the dominant graph convention:
 # source depends on target. This includes possible dependents without claiming
