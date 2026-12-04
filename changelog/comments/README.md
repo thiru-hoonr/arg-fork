@@ -31,3 +31,4 @@ fastapi-realworld-example-app and saleor.
 | 13 | [jsdoc-on-variable-functions](13-jsdoc-on-variable-functions.md) | JSDoc dropped for arrow and variable functions | 2026-11-26 |
 | 14 | [same-name-targets](14-same-name-targets.md) | comments on the second of two same-name nodes linked to the first | 2026-11-28 |
 | 15 | [same-name-and-line-endings](15-same-name-and-line-endings.md) | Python comments linked to, or placed in, the first of two same-name definitions; `\r` in comment text | 2026-12-04 |
+| 16 | [comment-roles](16-comment-roles.md) | split license headers, directives after prose, and notes that parse taken for commented-out code | 2026-12-02 |

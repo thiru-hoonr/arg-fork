@@ -165,21 +165,22 @@ def test_directives_stand_alone_and_document_nothing(tmp_path):
     assert _documented(nodes, edges) == {(4, "load")}
 
 
-def test_license_header_documents_nothing_but_a_later_license_word_does_not_matter(tmp_path):
+def test_license_header_documents_nothing_and_a_comment_after_it_documents_as_usual(tmp_path):
     nodes, edges = _parse(tmp_path, """
         # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-        # The license check below.
-        def check_license():
+        # The checks below.
+        def check():
             pass
     """)
 
     assert _roles(nodes) == [(1, "license"), (3, "doc")]
-    assert _documented(nodes, edges) == {(3, "check_license")}
+    assert _documented(nodes, edges) == {(3, "check")}
 
 
 def test_commented_out_code_documents_nothing_but_prose_that_parses_does(tmp_path):
     nodes, edges = _parse(tmp_path, """
+        from leads import load
         # if retry:
         #     load(lead)
 
@@ -192,8 +193,8 @@ def test_commented_out_code_documents_nothing_but_prose_that_parses_does(tmp_pat
             pass
     """)
 
-    assert _roles(nodes) == [(1, "commented-out code"), (4, "doc"), (6, "doc"), (8, "doc")]
-    assert _documented(nodes, edges) == {(4, "g"), (6, "g"), (8, "g")}
+    assert _roles(nodes) == [(2, "commented-out code"), (5, "doc"), (7, "doc"), (9, "doc")]
+    assert _documented(nodes, edges) == {(5, "g"), (7, "g"), (9, "g")}
 
 
 # What a comment documents

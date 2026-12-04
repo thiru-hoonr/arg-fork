@@ -7,6 +7,7 @@ Extracts structural nodes (classes, functions, imports, types) and edges
 from __future__ import annotations
 
 import ast
+import builtins
 import hashlib
 import html
 import importlib
@@ -4002,19 +4003,50 @@ def _comment_node_info(
 # Python comments and docstrings
 # ---------------------------------------------------------------------------
 # The JavaScript rules above, plus what Python needs: own-line `#` lines merge only at one
-# indentation; directives, license headers and commented-out code document nothing; a module-level
-# comment that documents no code documents the file; a docstring is a Docstring node that
-# documents the module (file), class or def it opens. Every comment carries extra["role"].
+# indentation; directives, license headers and (maybe) commented-out code document nothing; a
+# module-level comment that documents no code documents the file; a docstring is a Docstring node
+# that documents the module (file), class or def it opens. Every comment carries extra["role"].
+# The rules are the reference's, code-graph-rnd/py-ref/comments.py; comments.md has examples.
 
 # PEP 263: the encoding declaration, on line 1 or 2.
 _PY_ENCODING_LINE = re.compile(rb"^#.*?coding[:=][ \t]*[-\w.]+")
-# Comments written for a tool, not a reader; the last group is semgrep's markers.
+# Comments written for a tool, not a reader, after any `#` of the comment: `# not typed # noqa`.
+# The last group is semgrep's markers.
 _PY_TOOL_DIRECTIVE = re.compile(
-    rb"^#\s*(noqa\b|type:|pylint:|pragma:|fmt:|isort:|mypy:|pyright:|ruff:|nosec\b"
+    rb"(?:^|\s)#\s*(noqa\b|type:|pylint:|pragma:|fmt:|isort:|mypy:|pyright:|ruff:|nosec\b"
     rb"|flake8[:\s]|pyre-|yapf:|nosemgrep\b|ruleid:|ok:|todoruleid:|todook:)",
     re.IGNORECASE,
 )
-_PY_LICENSE = re.compile(rb"licen[cs]e|copyright|spdx-license-identifier", re.IGNORECASE)
+_PY_LICENSE = re.compile(
+    rb"licen[cs]|copyright|spdx|\bgnu\b|\b[al]?gpl|\bmit\b|apache|all rights reserved",
+    re.IGNORECASE,
+)
+_PY_CODE, _PY_MAYBE_CODE, _PY_DOC = "commented-out code", "maybe code", "doc"
+# Statements whose block keyword and `:` are a code signal on their own.
+_PY_COMPOUND = (
+    ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try, ast.TryStar,
+    ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Match,
+)
+_PY_SIGNAL_STATEMENTS = (
+    ast.Assign, ast.AugAssign, *_PY_COMPOUND, ast.Pass, ast.Break, ast.Continue,
+    ast.Return, ast.Raise, ast.Assert, ast.Delete,
+)
+_PY_BUILTIN_NAMES = frozenset(dir(builtins))
+# Scopes of their own: the names bound inside them are not the enclosing def's.
+_PY_OWN_SCOPES = frozenset({
+    "lambda", "list_comprehension", "set_comprehension", "dictionary_comprehension",
+    "generator_expression",
+})
+# Targets that bind the names inside them: `a, (b, *c) = ...`, `with x as (d, e)`, `*args`.
+_PY_TARGET_GROUPS = frozenset({
+    "pattern_list", "tuple_pattern", "list_pattern", "tuple", "list", "parenthesized_expression",
+    "expression_list", "list_splat_pattern", "dictionary_splat_pattern", "list_splat",
+    "as_pattern_target",
+})
+_PY_BINDING_TARGETS = {
+    "assignment": "left", "augmented_assignment": "left", "for_statement": "left",
+    "named_expression": "name",
+}
 _PY_CONSTANT_NAME = re.compile(rb"^_*[A-Z][A-Z0-9_]*$")
 _PY_DEFINITIONS = frozenset({"function_definition", "class_definition"})
 # Where a statement, and so a documenting comment, can sit. A comment under any other node is
@@ -4044,7 +4076,7 @@ def _py_is_directive(source: bytes, comment: Any) -> bool:
     return (
         (row == 0 and text.startswith(b"#!"))
         or (row <= 1 and bool(_PY_ENCODING_LINE.match(text)))
-        or bool(_PY_TOOL_DIRECTIVE.match(text))
+        or bool(_PY_TOOL_DIRECTIVE.search(text))
     )
 
 
@@ -4078,41 +4110,141 @@ def _py_first_code_row(root: Any) -> Optional[int]:
     return first.start_point[0] if first is not None else None
 
 
+def _py_license_runs(
+    runs: list[_CommentRun], source: bytes, first_code_row: Optional[int],
+) -> tuple[list[_CommentRun], set[int]]:
+    """Merge the header's following comments that name a license into it, across blank lines.
+
+    Returns the runs and the start bytes of the license ones. The license ends at the first comment
+    without license words, which documents as usual. A directive in between stays apart, and a
+    license comment after it starts a new license run.
+    """
+    def above_code(run: _CommentRun) -> bool:
+        return first_code_row is None or run.last.start_point[0] < first_code_row
+
+    header = next(
+        (at for at, run in enumerate(runs) if not _py_is_directive(source, run.first)), None,
+    )
+    if header is None or not above_code(runs[header]):
+        return runs, set()
+    if not _py_names_license(runs[header], source):
+        return runs, set()
+    merged = list(runs[:header])
+    licensed: set[int] = set()
+    current: Optional[int] = None  # where the license run being extended sits in merged
+    for at in range(header, len(runs)):
+        run = runs[at]
+        if _py_is_directive(source, run.first) and above_code(run):
+            current = None
+            merged.append(run)
+        elif not above_code(run) or not _py_names_license(run, source):
+            return merged + runs[at:], licensed
+        elif current is None:
+            current = len(merged)
+            merged.append(run)
+            licensed.add(run.first.start_byte)
+        else:
+            merged[current] = merged[current]._replace(last=run.last)
+    return merged, licensed
+
+
+def _py_names_license(run: _CommentRun, source: bytes) -> bool:
+    """Return whether a comment names a license: copyright, license, SPDX, GPL, MIT, Apache ..."""
+    return bool(_PY_LICENSE.search(source[run.first.start_byte:run.last.end_byte]))
+
+
 def _py_comment_role(
-    run: _CommentRun, source: bytes, is_header: bool, first_code_row: Optional[int],
+    run: _CommentRun, source: bytes, licensed: set[int], scope: frozenset[str],
+    modules: frozenset[str],
 ) -> str:
-    """Return what a comment is for: directive, license, commented-out code, or doc."""
+    """Return what a comment is for: directive, license, commented-out code, maybe code, or doc."""
     if _py_is_directive(source, run.first):
         return "directive"
-    above_all_code = first_code_row is None or run.last.start_point[0] < first_code_row
-    text = source[run.first.start_byte:run.last.end_byte]
-    if is_header and above_all_code and _PY_LICENSE.search(text):
+    if run.first.start_byte in licensed:
         return "license"
-    if _py_is_commented_out_code(run, source):
-        return "commented-out code"
-    return "doc"
-
-
-def _py_is_commented_out_code(run: _CommentRun, source: bytes) -> bool:
-    """Return whether a comment's text, without its `#`, parses as Python statements."""
     lines = source[run.first.start_byte:run.last.end_byte].decode("utf-8", errors="replace")
-    text = textwrap.dedent("\n".join(line.lstrip()[1:] for line in lines.splitlines()))
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")  # invalid escapes in prose warn, they do not fail
-            body = ast.parse(text).body
-    except _PY_PARSE_ERRORS:
-        return False
-    encoded = [line.encode("utf-8") for line in text.splitlines()]
-    return any(not _py_prose_like(statement, encoded) for statement in body)
+    text = "\n".join(line.lstrip()[1:] for line in lines.splitlines())
+    return _py_code_kind(text, scope, modules)
 
 
-def _py_prose_like(statement: ast.stmt, lines: list[bytes]) -> bool:
-    """Return whether a statement is also prose: `Helpers`, `OIN: 20-digit`, `R (receiver)`."""
+def _py_code_kind(text: str, scope: frozenset[str], modules: frozenset[str]) -> str:
+    """Return whether a comment's text, without its `#`, is commented-out code, maybe code, or doc.
+
+    It is code when it parses and either imports a real module, or shows a code signal and uses a
+    name that exists where it sits: a name it reads is visible there or a builtin, a name it
+    assigns is visible there. With a signal but no name at all, it is maybe code.
+    """
+    parsed = _py_parsed_comment(text)
+    if parsed is None:
+        return _PY_DOC
+    body, lines = parsed
+    imports = [s for s in body if isinstance(s, (ast.Import, ast.ImportFrom))]
+    if any(_py_real_import(s, modules) for s in imports):
+        return _PY_CODE
+    statements = [s for s in body if not isinstance(s, (ast.Import, ast.ImportFrom))]
+    if not any(_py_has_code_signal(s, lines) for s in statements):
+        return _PY_DOC
+    reads, writes = _py_names_used(statements)
+    if not reads and not writes:
+        return _PY_MAYBE_CODE
+    # `# id = 2` is a note: a builtin counts only for a name the comment reads
+    return _PY_CODE if reads & (scope | _PY_BUILTIN_NAMES) or writes & scope else _PY_DOC
+
+
+def _py_parsed_comment(text: str) -> Optional[tuple[list[ast.stmt], list[bytes]]]:
+    """Parse a comment's text as Python statements, with its lines as UTF-8; None if not Python."""
+    text = textwrap.dedent(text)
+    attempts = [text]
+    last = next((line for line in reversed(text.splitlines()) if line.strip()), "")
+    if last.rstrip().endswith(":"):
+        # A block header alone (`if retry:`) had a body in the code it was cut from.
+        attempts.append(f"{text}\n{last[:len(last) - len(last.lstrip())]}    pass")
+    for attempt in attempts:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # invalid escapes in prose warn, they do not fail
+                body = ast.parse(attempt).body
+        except _PY_PARSE_ERRORS:
+            continue
+        return body, [line.encode("utf-8") for line in attempt.splitlines()]
+    return None
+
+
+def _py_real_import(statement: ast.Import | ast.ImportFrom, modules: frozenset[str]) -> bool:
+    """Return whether an import names a real module: from-import, dotted, stdlib or the repo's."""
+    if isinstance(statement, ast.ImportFrom):
+        return True
+    return any(
+        "." in alias.name or alias.name in sys.stdlib_module_names or alias.name in modules
+        for alias in statement.names
+    )
+
+
+def _py_has_code_signal(statement: ast.stmt, lines: list[bytes]) -> bool:
+    """Return whether a statement looks like code, not prose that happens to parse (`Helpers`)."""
+    # `return products` has a signal too: the names rule makes it prose when nothing is `products`.
+    if isinstance(statement, _PY_SIGNAL_STATEMENTS):
+        return True
+    if isinstance(statement, ast.AnnAssign):
+        return statement.value is not None  # `Note: lead` is prose
     if isinstance(statement, ast.Expr):
-        # A bare expression is code only when it calls something: `GMT+12` parses as maths.
-        return not any(_py_is_call(node, lines) for node in ast.walk(statement.value))
-    return isinstance(statement, ast.AnnAssign) and statement.value is None
+        if isinstance(statement.value, (ast.Yield, ast.YieldFrom, ast.Await)):
+            return True
+        # Only a call is code: `GMT+12` parses as maths, and `task.status`, `tuple[int]` and
+        # `request is None` are notes far more often than code.
+        return any(_py_is_call(node, lines) for node in ast.walk(statement.value))
+    return False  # global, nonlocal, a type alias
+
+
+def _py_names_used(statements: list[ast.stmt]) -> tuple[set[str], set[str]]:
+    """Return the names the statements read and the names they assign."""
+    reads: set[str] = set()
+    writes: set[str] = set()
+    for statement in statements:
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Name):
+                (writes if isinstance(node.ctx, ast.Store) else reads).add(node.id)
+    return reads, writes
 
 
 def _py_is_call(node: ast.AST, lines: list[bytes]) -> bool:
@@ -4121,6 +4253,123 @@ def _py_is_call(node: ast.AST, lines: list[bytes]) -> bool:
         return False
     end = node.func.end_col_offset or 0  # ast columns are UTF-8 byte offsets
     return lines[(node.func.end_lineno or 1) - 1][end:end + 1] == b"("
+
+
+def _py_visible_names(
+    comment: Any, root: Any, bound: dict[tuple[int, int], frozenset[str]],
+) -> frozenset[str]:
+    """Return the names visible where a comment sits: its def's, outer defs', the module's."""
+    scopes = [root]
+    in_class = False
+    ancestor = comment.parent
+    while ancestor is not None:
+        if ancestor.type in _PY_DEFINITIONS:
+            # A def sees the defs around it, not the classes: a method doesn't see class names.
+            if len(scopes) == 1 or ancestor.type == "function_definition":
+                scopes.append(ancestor)
+            in_class = in_class or ancestor.type == "class_definition"
+        ancestor = ancestor.parent
+    names: set[str] = set()
+    for scope in scopes:
+        key = (scope.start_byte, scope.end_byte)
+        if key not in bound:
+            bound[key] = _py_bound_names(scope)
+        names |= bound[key]
+    if in_class:
+        names |= {"self", "cls"}  # a method commented out at class level still uses them
+    return frozenset(names)
+
+
+def _py_bound_names(scope: Any) -> frozenset[str]:
+    """Return the names a module, class or def binds in its own scope: params, assigns, imports."""
+    names: set[str] = set()
+    if scope.type == "function_definition":
+        parameters = scope.child_by_field_name("parameters")
+        for parameter in parameters.named_children if parameters is not None else []:
+            names |= _py_parameter_names(parameter)
+    body = scope if scope.type == "module" else scope.child_by_field_name("body")
+    pending = list(body.named_children) if body is not None else []
+    while pending:
+        node = pending.pop()
+        definition = node
+        if node.type == "decorated_definition":
+            definition = node.child_by_field_name("definition")
+        if definition is not None and definition.type in _PY_DEFINITIONS:
+            name = definition.child_by_field_name("name")
+            if name is not None:
+                names.add(name.text.decode("utf-8", errors="replace"))
+            continue  # its body is a scope of its own
+        if node.type in _PY_OWN_SCOPES:
+            continue
+        names |= _py_names_bound_by(node)
+        pending.extend(node.named_children)
+    return frozenset(names)
+
+
+def _py_parameter_names(parameter: Any) -> set[str]:
+    """Return the names a def's parameter binds: `a`, `b: int`, `c=1`, `*rest`, `**options`."""
+    if parameter.type in ("default_parameter", "typed_default_parameter"):
+        return _py_target_names(parameter.child_by_field_name("name"))
+    if parameter.type == "typed_parameter":
+        return _py_target_names(parameter.named_children[0] if parameter.named_children else None)
+    return _py_target_names(parameter)
+
+
+def _py_names_bound_by(node: Any) -> set[str]:
+    """Return the names one statement or expression binds itself, not those of its children."""
+    if node.type in _PY_BINDING_TARGETS:
+        return _py_target_names(node.child_by_field_name(_PY_BINDING_TARGETS[node.type]))
+    if node.type == "as_pattern" and node.parent is not None and node.parent.type in (
+        "with_item", "except_clause", "except_group_clause",
+    ):
+        return _py_target_names(node.child_by_field_name("alias"))
+    if node.type in ("import_statement", "import_from_statement"):
+        return {_py_imported_name(name) for name in node.children_by_field_name("name")}
+    return set()
+
+
+def _py_target_names(target: Any) -> set[str]:
+    """Return the names an assignment target binds; an attribute or a subscript binds none."""
+    if target is None:
+        return set()
+    if target.type == "identifier":
+        return {target.text.decode("utf-8", errors="replace")}
+    if target.type in _PY_TARGET_GROUPS:
+        return {name for child in target.named_children for name in _py_target_names(child)}
+    return set()
+
+
+def _py_imported_name(name: Any) -> str:
+    """Return the name an import binds: its alias, or the first part of a dotted module name."""
+    if name.type == "aliased_import":
+        name = name.child_by_field_name("alias")
+    return name.text.decode("utf-8", errors="replace").split(".")[0]
+
+
+# shortcut: cached for the life of the process, so a module added during a watch session is not a
+# "real" import until restart; upgrade to a cache keyed by the git index's mtime if that matters.
+@lru_cache(maxsize=16)
+def _py_repo_modules(repo_root: Optional[str]) -> frozenset[str]:
+    """Return what a repo's own code is imported by: tracked .py files' stems and their folders."""
+    if repo_root is None:
+        return frozenset()
+    try:
+        listed = subprocess.run(
+            ["git", "-C", repo_root, "ls-files", "-z", "*.py", "*.pyw"],
+            capture_output=True, check=False, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        logger.warning("git ls-files failed in %s; no repo modules for comment roles", repo_root)
+        return frozenset()
+    if listed.returncode != 0:
+        return frozenset()  # not a git checkout: no repo modules
+    names: set[str] = set()
+    for file in listed.stdout.decode("utf-8", errors="replace").split("\0"):
+        if file:
+            path = PurePath(file)
+            names.add(path.stem)
+            names.update(path.parent.parts)
+    return frozenset(names)
 
 
 def _py_inside_expression(comment: Any) -> bool:
@@ -23391,12 +23640,15 @@ class CodeParser:
         code = _index_code_nodes(nodes)
         found: list[NodeInfo] = []
         edges: list[EdgeInfo] = []
-        runs = _py_comment_runs(root, source)
-        header = next((run for run in runs if not _py_is_directive(source, run.first)), None)
-        first_code_row = _py_first_code_row(root)
+        runs, licensed = _py_license_runs(
+            _py_comment_runs(root, source), source, _py_first_code_row(root),
+        )
+        modules = _py_repo_modules(str(self._repo_root) if self._repo_root is not None else None)
+        bound: dict[tuple[int, int], frozenset[str]] = {}
         for run in runs:
             enclosing = _enclosing_code_node(run.first, code)
-            role = _py_comment_role(run, source, run is header, first_code_row)
+            scope = _py_visible_names(run.first, root, bound)
+            role = _py_comment_role(run, source, licensed, scope, modules)
             comment = _comment_node_info(
                 run, source, file_path, language,
                 enclosing=self._node_qualified(enclosing) if enclosing else None,
